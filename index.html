@@ -1,0 +1,1783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Challan Generator - Brahmaputra Tea Industries</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        /* Custom styles for better visual separation and aesthetics */
+        body {
+            /* NEW BACKGROUND IMAGE STYLES */
+            background-color: #e8f5e9; /* Fallback color (Light Green) */
+            background-image: url('https://cdn.pixabay.com/photo/2017/08/29/05/53/tea-garden-2692217_960_720.jpg');
+            background-size: cover;
+            background-position: center center;
+            background-attachment: fixed; /* Keeps the background static when scrolling */
+        }
+        .container {
+            max-width: 960px;
+            margin-top: 20px;
+            margin-bottom: 20px;
+            /* Semi-transparent white background for readability */
+            background-color: rgba(255, 255, 255, 0.95);
+        }
+        h1, h2 { color: #2e8b57; border-bottom: 2px solid #e0e0e0; padding-bottom: 10px; margin-bottom: 20px; }
+        .calculation-box {
+            background-color: #e6f7ff;
+            padding: 15px;
+            border-radius: 6px;
+            text-align: center;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+        .calculation-box p { margin: 0; font-size: 1.2em; font-weight: bold; color: #006699; }
+        /* NEW STYLE: Manual Summary Box */
+        .manual-summary-box {
+            border: 1px dashed #006699;
+            padding: 10px;
+            border-radius: 4px;
+            background-color: #ffffff;
+            margin-top: 15px;
+            display: none; /* Hidden by default */
+        }
+        .manual-summary-box .row div {
+            font-size: 1.1em;
+        }
+        .manual-summary-box .remaining-weight {
+            font-weight: bold;
+        }
+
+        .grower-list-container {
+            max-height: 350px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .grower-table th { background-color: #e8f5e9; position: sticky; top: 0; z-index: 10; }
+        .challan-output { border: 2px solid #2e8b57; padding: 20px; border-radius: 8px; background-color: #f9fffb; }
+        /* Style for hidden manual input column */
+        .manual-input-cell, .manual-input-header {
+            transition: opacity 0.3s, max-width 0.3s;
+            opacity: 0;
+            max-width: 0;
+            overflow: hidden;
+            padding-left: 0;
+            padding-right: 0;
+            border-right: none;
+            border-left: none;
+            vertical-align: middle !important;
+        }
+        .manual-input-cell.active, .manual-input-header.active {
+            opacity: 1;
+            max-width: 150px; /* Adjust as needed */
+            padding-left: 1rem;
+            padding-right: 1rem;
+        }
+        .manual-input-cell input {
+            max-width: 100px;
+        }
+        /* NEW STYLE: Ensure dropdown menu for search is positioned and scrollable */
+        #agentDropdownMenu.dropdown-menu {
+             max-height: 250px;
+             overflow-y: auto;
+             display: block; /* Override default Bootstrap hiding */
+             position: absolute; /* Ensure it overlays correctly */
+             z-index: 1000;
+             visibility: hidden; /* Use visibility to manage the 'show' state */
+             opacity: 0;
+             transition: opacity 0.2s, visibility 0.2s;
+        }
+        #agentDropdownMenu.dropdown-menu.show {
+             visibility: visible;
+             opacity: 1;
+        }
+        .dropdown-item:active {
+            background-color: #2e8b57;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container p-4 shadow-sm rounded-3">
+        <h1>Brahmaputra Tea Industries (Green Leaf Challan Generator)</h1>
+
+        <div class="row g-3">
+            <div class="col-md-4">
+                <label for="challanDate" class="form-label">Date: <span class="text-danger">*</span></label>
+                <input type="date" id="challanDate" class="form-control" required>
+            </div>
+            <div class="col-md-8">
+                <label for="agentSearchInput" class="form-label">Associated Lead Farmer (Agent): <span class="text-danger">*</span></label>
+                <div class="dropdown">
+                    <input type="text" id="agentSearchInput" class="form-control" placeholder="Search or Select Agent" autocomplete="off" required>
+                    <input type="hidden" id="agentSelectValue" required> 
+                    <div id="agentDropdownMenu" class="dropdown-menu w-100">
+                        </div>
+                </div>
+                </div>
+            <div class="col-md-4">
+                <label for="vehicleNo" class="form-label">Vehicle No.:</label>
+                <input type="text" id="vehicleNo" class="form-control" placeholder="E.g., AS-04-XX-1234">
+            </div>
+            <div class="col-md-4">
+                <label for="grossWeight" class="form-label">Gross Weight (Kg): <span class="text-danger">*</span></label>
+                <input type="number" id="grossWeight" class="form-control" min="0" step="1" required oninput="calculateWeight()">
+            </div>
+            <div class="col-md-4">
+                <label for="tareWeight" class="form-label">Tare Weight (Kg): <span class="text-danger">*</span></label>
+                <input type="number" id="tareWeight" class="form-control" min="0" step="1" required oninput="calculateWeight()">
+            </div>
+
+            <div class="col-md-6 row g-2">
+                <label class="form-label mb-0">Deduction (Enter EITHER % OR Kg):</label>
+                <div class="col-sm-6">
+                    <div class="input-group">
+                        <input type="number" id="deductionPercent" class="form-control" min="0" step="0.1" value="0" placeholder="In %" oninput="validateAndCalculate(this, 'deductionKg')">
+                        <span class="input-group-text">%</span>
+                    </div>
+                </div>
+                <div class="col-sm-6">
+                    <div class="input-group">
+                        <input type="number" id="deductionKg" class="form-control" min="0" step="1" placeholder="In Kg" oninput="validateAndCalculate(this, 'deductionPercent')">
+                        <span class="input-group-text">Kg</span>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="calculation-box">
+                    <p>Final Weight (Kg): <span id="finalWeightDisplay">0</span></p>
+                    <span id="deductionApplied" class="text-muted" style="font-size: 0.9em;">(No Deduction Applied)</span>
+                </div>
+            </div>
+        </div>
+
+        <h2 class="mt-4">2. Grower Selection and Distribution</h2>
+
+        <div class="mb-3">
+            <label class="form-label d-block fw-bold">Distribution Mode: <span class="text-danger">*</span></label>
+            <div class="form-check form-check-inline">
+                <input class="form-check-input" type="radio" name="distributionMode" id="modeProportional" value="proportional" checked onclick="toggleDistributionMode('proportional')">
+                <label class="form-check-label" for="modeProportional">Automatic</label>
+            </div>
+            <div class="form-check form-check-inline">
+                <input class="form-check-input" type="radio" name="distributionMode" id="modeManual" value="manual" onclick="toggleDistributionMode('manual')">
+                <label class="form-check-label" for="modeManual">Manual</label>
+            </div>
+        </div>
+
+        <div id="manualSummaryBox" class="manual-summary-box">
+            <div class="row text-center">
+                <div class="col-6 text-primary">
+                    Distributed: <span id="manualDistributed" class="fw-bold">0</span> Kg
+                </div>
+                <div class="col-6">
+                    Remaining: <span id="manualRemaining" class="remaining-weight text-danger">0</span> Kg
+                </div>
+            </div>
+        </div>
+        <div class="grower-list-container">
+            <table class="table table-striped table-hover grower-table">
+                <thead>
+                    <tr>
+                        <th style="width: 5%;">Select</th>
+                        <th style="width: 20%;">Supplier Code</th>
+                        <th style="width: 30%;">Supplier Name</th>
+                        <th style="width: 10%;">Land (Ha.)</th>
+                        <th class="manual-input-header" id="manualInputHeader">Manual Weight (Kg)</th>
+                        <th style="width: 20%;">Distributed Weight (Kg)</th>
+                    </tr>
+                </thead>
+                <tbody id="growerTableBody">
+                    <tr><td colspan="6" class="text-center">Search and Select an Agent to view growers.</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="text-center my-4">
+            <button class="btn btn-success btn-lg" onclick="distributeWeight()">Distribute Final Weight</button>
+        </div>
+
+        <div id="challanOutput" class="challan-output" style="display: none;">
+            <h2 class="text-center">Generated Challan: <span id="challanNumberDisplay"></span></h2>
+
+            <div class="row mb-3">
+                <div class="col-md-6"><p class="mb-1"><strong>Date:</strong> <span id="outDate"></span></p></div>
+                <div class="col-md-6"><p class="mb-1"><strong>Agent:</strong> <span id="outAgent"></span></p></div>
+                <div class="col-md-6"><p class="mb-1"><strong>Vehicle No.:</strong> <span id="outVehicleNo"></span></p></div>
+                <div class="col-md-6"><p class="mb-1"><strong>Final Weight:</strong> <span id="outFinalWeight"></span> Kg (<span id="outDeductionRate"></span>)</p></div>
+            </div>
+
+            <table class="table table-bordered table-sm">
+                <thead class="table-light">
+                    <tr>
+                        <th>Supplier Code</th>
+                        <th>Supplier Name</th>
+                        <th>Distributed Weight (Kg)</th>
+                    </tr>
+                </thead>
+                <tbody id="challanDetailsBody">
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="2" class="text-end fw-bold">TOTAL DISTRIBUTED WEIGHT:</td>
+                        <td id="outTotalWeight" class="fw-bold"></td>
+                    </tr>
+                </tfoot>
+            </table>
+
+            <div class="d-flex justify-content-end gap-3 mt-3">
+                <button class="btn btn-danger pdf-btn" onclick="downloadChallanPDF()">
+                    ⬇️ Download Challan (PDF)
+                </button>
+                <button class="btn btn-secondary" onclick="downloadChallanTXT()">
+                    📝 Download Challan (TXT)
+                </button>
+            </div>
+            </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+    <script>
+        // --- GLOBAL DATA STORE FOR PDF ---
+        let currentChallanData = {
+            header: {},
+            details: [],
+            totalDistributed: 0
+        };
+
+        // --- DATA FROM CSV FILE (Hardcoded for client-side functionality) ---
+const RAW_GROWER_DATA = [
+{"code": "BHMP 1", "name": "BHUPEN HAZARIKA", "agent": "BHUPEN HAZARIKA", "landHa": 1.6},
+{"code": "BHMP 2", "name": "SURAJ GOGOI", "agent": "BHUPEN HAZARIKA", "landHa": 1.2},
+{"code": "BHMP 3", "name": "SANJU GOGOI", "agent": "BHUPEN HAZARIKA", "landHa": 1.3},
+{"code": "BHMP 4", "name": "RITUMONI GOGOI", "agent": "BHUPEN HAZARIKA", "landHa": 1.2},
+{"code": "BHMP 5", "name": "NABAJYOTI RUHI DAS", "agent": "BHUPEN HAZARIKA", "landHa": 0.4},
+{"code": "BHMP 6", "name": "UTPAL BORAH", "agent": "BHUPEN HAZARIKA", "landHa": 2.0},
+{"code": "BHMP 7", "name": "KUNTA BIKASH GOGOI", "agent": "BHUPEN HAZARIKA", "landHa": 3.23},
+{"code": "BHMP 8", "name": "BANDANA CHETIA HAZARIKA", "agent": "BHUPEN HAZARIKA", "landHa": 0.8},
+{"code": "BHMP 9", "name": "ARUN SAWRA", "agent": "BHUPEN HAZARIKA", "landHa": 0.93},
+{"code": "BHMP 10", "name": "DANIAL DEMTA", "agent": "BHUPEN HAZARIKA", "landHa": 0.53},
+{"code": "BHMP 11", "name": "SUREN SAWRA", "agent": "BHUPEN HAZARIKA", "landHa": 0.2},
+{"code": "BHMP 12", "name": "AMARDEEP SAWRA", "agent": "BHUPEN HAZARIKA", "landHa": 0.26},
+{"code": "BHMP 13", "name": "ANIL KASHYAP", "agent": "BHUPEN HAZARIKA", "landHa": 0.8},
+{"code": "BHMP 14", "name": "MANAB GOGOI", "agent": "BHUPEN HAZARIKA", "landHa": 0.53},
+{"code": "BHMP 15", "name": "DEVA KN GOGOI", "agent": "BHUPEN HAZARIKA", "landHa": 0.93},
+{"code": "BHMP 16", "name": "AKASH MINZ", "agent": "BHUPEN HAZARIKA", "landHa": 1.0},
+{"code": "BHMP 17", "name": "SANJIB MURMU", "agent": "BHUPEN HAZARIKA", "landHa": 0.6},
+{"code": "BHMP 18", "name": "NITUL BAKTI", "agent": "BHUPEN HAZARIKA", "landHa": 0.6},
+{"code": "BHMP 19", "name": "DEVIKA MURAH TAPNA", "agent": "BHUPEN HAZARIKA", "landHa": 0.4},
+{"code": "BHMP 20", "name": "JYOTIMOYEE GOGOI", "agent": "BHUPEN HAZARIKA", "landHa": 1.8},
+{"code": "BHMP 21", "name": "KUSHAL GOGOI", "agent": "BHUPEN HAZARIKA", "landHa": 0.5},
+{"code": "BHMP 22", "name": "ANAMIKA GOHAIN", "agent": "BHUPEN HAZARIKA", "landHa": 0.8},
+{"code": "BHMP 23", "name": "BHAGYALAKHI CHETIA", "agent": "BHUPEN HAZARIKA", "landHa": 0.4},
+{"code": "BHMP 24", "name": "RUKUMOINA GOGOI", "agent": "BHUPEN HAZARIKA", "landHa": 0.6},
+{"code": "BHMP 25", "name": "RAMESWAR GOHAIN", "agent": "BHUPEN HAZARIKA", "landHa": 0.8},
+{"code": "BHMP 26", "name": "JAYANTA BORUAH", "agent": "BHUPEN HAZARIKA", "landHa": 1.33},
+{"code": "BHMP 27", "name": "DIPEN GOHAIN", "agent": "BHUPEN HAZARIKA", "landHa": 2.66},
+{"code": "BHMP 28", "name": "MUKUL GOGOI", "agent": "BHUPEN HAZARIKA", "landHa": 3.72},
+{"code": "BHMP 29", "name": "NIHAR RANJAN DUTTA (PAPA TF)", "agent": "NIHAR RANJAN DUTTA (PAPA TF)", "landHa": 1.33},
+{"code": "BHMP 30", "name": "KOBITA DUTTA", "agent": "NIHAR RANJAN DUTTA (PAPA TF)", "landHa": 0.39},
+{"code": "BHMP 31", "name": "BIREN DUTTA", "agent": "NIHAR RANJAN DUTTA (PAPA TF)", "landHa": 1.03},
+{"code": "BHMP 32", "name": "KESHAB DUTTA", "agent": "NIHAR RANJAN DUTTA (PAPA TF)", "landHa": 0.93},
+{"code": "BHMP 33", "name": "SANJIB DUTTA", "agent": "NIHAR RANJAN DUTTA (PAPA TF)", "landHa": 1.03},
+{"code": "BHMP 34", "name": "MUNIN DUTTA", "agent": "NIHAR RANJAN DUTTA (PAPA TF)", "landHa": 0.8},
+{"code": "BHMP 35", "name": "RITAMONI DUTTA", "agent": "NIHAR RANJAN DUTTA (PAPA TF)", "landHa": 0.8},
+{"code": "BHMP 36", "name": "DEBAJIT DUTTA", "agent": "NIHAR RANJAN DUTTA (PAPA TF)", "landHa": 0.96},
+{"code": "BHMP 37", "name": "JITEN GOGOI", "agent": "NIHAR RANJAN DUTTA (PAPA TF)", "landHa": 0.35},
+{"code": "BHMP 38", "name": "GOBIN BORAH", "agent": "NIHAR RANJAN DUTTA (PAPA TF)", "landHa": 2.5},
+{"code": "BHMP 39", "name": "DULU DUTTA", "agent": "NIHAR RANJAN DUTTA (PAPA TF)", "landHa": 1.25},
+{"code": "BHMP 40", "name": "DILIP DUTTA", "agent": "NIHAR RANJAN DUTTA (PAPA TF)", "landHa": 0.53},
+{"code": "BHMP 41", "name": "TARUN DUTTA", "agent": "NIHAR RANJAN DUTTA (PAPA TF)", "landHa": 0.39},
+{"code": "BHMP 42", "name": "SURJYA KN MECH", "agent": "NIHAR RANJAN DUTTA (PAPA TF)", "landHa": 0.66},
+{"code": "BHMP 43", "name": "KAMAL CH GOGOI", "agent": "NIHAR RANJAN DUTTA (PAPA TF)", "landHa": 0.69},
+{"code": "BHMP 44", "name": "DILIP PATOR", "agent": "NIHAR RANJAN DUTTA (PAPA TF)", "landHa": 0.53},
+{"code": "BHMP 45", "name": "DIBYAJYOTI BHARALI", "agent": "DIBYAJYOTI BHARALI", "landHa": 1.06},
+{"code": "BHMP 46", "name": "SUBHAGYA DAS", "agent": "DIBYAJYOTI BHARALI", "landHa": 0.53},
+{"code": "BHMP 47", "name": "RANJIT DAS", "agent": "DIBYAJYOTI BHARALI", "landHa": 0.4},
+{"code": "BHMP 48", "name": "BINANDA KUMBHAKAR", "agent": "DIBYAJYOTI BHARALI", "landHa": 0.26},
+{"code": "BHMP 49", "name": "SAMSON KUMBHAKAR", "agent": "DIBYAJYOTI BHARALI", "landHa": 2.0},
+{"code": "BHMP 50", "name": "BULAN DAS", "agent": "DIBYAJYOTI BHARALI", "landHa": 1.0},
+{"code": "BHMP 51", "name": "DEBO KUMAR DAS", "agent": "DIBYAJYOTI BHARALI", "landHa": 0.66},
+{"code": "BHMP 52", "name": "GYAN DIHINGIA", "agent": "DIBYAJYOTI BHARALI", "landHa": 0.53},
+{"code": "BHMP 53", "name": "SANJIB GOHAIN", "agent": "DIBYAJYOTI BHARALI", "landHa": 0.53},
+{"code": "BHMP 54", "name": "KARMA DAS", "agent": "DIBYAJYOTI BHARALI", "landHa": 3.0},
+{"code": "BHMP 55", "name": "LUKESWAR GOHAIN", "agent": "DIBYAJYOTI BHARALI", "landHa": 0.66},
+{"code": "BHMP 56", "name": "FUTUK CHAND KUMBHAKAR", "agent": "DIBYAJYOTI BHARALI", "landHa": 2.0},
+{"code": "BHMP 57", "name": "PRANAB BARUAH", "agent": "DIBYAJYOTI BHARALI", "landHa": 0.27},
+{"code": "BHMP 58", "name": "GONESH BARUAH", "agent": "GONESH BARUAH", "landHa": 0.2},
+{"code": "BHMP 59", "name": "KISHORE CHETIA ", "agent": "GONESH BARUAH", "landHa": 0.8},
+{"code": "BHMP 60", "name": "PHUL SINGH GOWALA", "agent": "GONESH BARUAH", "landHa": 0.53},
+{"code": "BHMP 61", "name": "PRAFULLA KURMI", "agent": "GONESH BARUAH", "landHa": 0.13},
+{"code": "BHMP 62", "name": "BIJOY GORH", "agent": "GONESH BARUAH", "landHa": 0.53},
+{"code": "BHMP 63", "name": "BINDESHWAR KURMI", "agent": "GONESH BARUAH", "landHa": 0.13},
+{"code": "BHMP 64", "name": "JINU GOWALA", "agent": "GONESH BARUAH", "landHa": 0.4},
+{"code": "BHMP 65", "name": "SURESWAR GOHAIN", "agent": "GONESH BARUAH", "landHa": 0.53},
+{"code": "BHMP 66", "name": "RAJIB RAJKHOWA", "agent": "GONESH BARUAH", "landHa": 1.5},
+{"code": "BHMP 67", "name": "ANESWAR GOGOI", "agent": "GONESH BARUAH", "landHa": 0.53},
+{"code": "BHMP 68", "name": "SATYAJIT GOGOI", "agent": "GONESH BARUAH", "landHa": 6.6},
+{"code": "BHMP 69", "name": "TARUN GOGOI", "agent": "GONESH BARUAH", "landHa": 0.8},
+{"code": "BHMP 70", "name": "HARICHAND KONWAR", "agent": "GONESH BARUAH", "landHa": 1.33},
+{"code": "BHMP 71", "name": "DHARAM SENAPATI", "agent": "GONESH BARUAH", "landHa": 0.86},
+{"code": "BHMP 72", "name": "SUREN GOGOI", "agent": "GONESH BARUAH", "landHa": 1.09},
+{"code": "BHMP 73", "name": "BIREN GOGOI", "agent": "GONESH BARUAH", "landHa": 1.3},
+{"code": "BHMP 74", "name": "BHOGOT MAHILI", "agent": "GONESH BARUAH", "landHa": 0.8},
+{"code": "BHMP 75", "name": "BISWAJIT BURAGOHAIN", "agent": "GONESH BARUAH", "landHa": 0.26},
+{"code": "BHMP 76", "name": "TANKESWAR MOUT", "agent": "GONESH BARUAH", "landHa": 2.0},
+{"code": "BHMP 77", "name": "HEMANTA GOGOI", "agent": "GONESH BARUAH", "landHa": 0.8},
+{"code": "BHMP 78", "name": "RAMNATH URANG", "agent": "GONESH BARUAH", "landHa": 0.26},
+{"code": "BHMP 79", "name": "MRIDURANJAN GOGOI", "agent": "GONESH BARUAH", "landHa": 1.2},
+{"code": "BHMP 80", "name": "SHYAMBAR BARUAH", "agent": "GONESH BARUAH", "landHa": 0.53},
+{"code": "BHMP 81", "name": "BISHNU GOGOI", "agent": "GONESH BARUAH", "landHa": 5.0},
+{"code": "BHMP 82", "name": "DHANIRAM GOHAIN", "agent": "GONESH BARUAH", "landHa": 2.0},
+{"code": "BHMP 83", "name": "PARTHA PROTIM GOGOI", "agent": "GONESH BARUAH", "landHa": 0.5},
+{"code": "BHMP 84", "name": "MOTHEN GOHAIN", "agent": "GONESH BARUAH", "landHa": 1.5},
+{"code": "BHMP 85", "name": "LAKHYADHAR PHUKON", "agent": "GONESH BARUAH", "landHa": 2.67},
+{"code": "BHMP 86", "name": "ABHINAS PHUKAN", "agent": "GONESH BARUAH", "landHa": 2.67},
+{"code": "BHMP 87", "name": "ACHYUT GOGOI", "agent": "GONESH BARUAH", "landHa": 2.0},
+{"code": "BHMP 88", "name": "RANJAN NEOG", "agent": "GONESH BARUAH", "landHa": 1.06},
+{"code": "BHMP 89", "name": "ATUL PHUKAN", "agent": "GONESH BARUAH", "landHa": 2.0},
+{"code": "BHMP 90", "name": "MINTU CHETIA", "agent": "GONESH BARUAH", "landHa": 1.33},
+{"code": "BHMP 91", "name": "DIGANTA SAIKIA", "agent": "GONESH BARUAH", "landHa": 0.96},
+{"code": "BHMP 92", "name": "PONIRA BORA", "agent": "GONESH BARUAH", "landHa": 1.06},
+{"code": "BHMP 93", "name": "PRODIP GOHAIN", "agent": "GONESH BARUAH", "landHa": 1.33},
+{"code": "BHMP 94", "name": "NAVAJYOTI SILPONIA", "agent": "GONESH BARUAH", "landHa": 2.2},
+{"code": "BHMP 95", "name": "ANIL KUMAR BORCHETIA", "agent": "GONESH BARUAH", "landHa": 2.13},
+{"code": "BHMP 96", "name": "TUTUMONI PATNAYAK", "agent": "GONESH BARUAH", "landHa": 3.5},
+{"code": "BHMP 97", "name": "HEMANTA DUTTA (DUTTA TF)", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 1.67},
+{"code": "BHMP 98", "name": "UTTAM KR. DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.54},
+{"code": "BHMP 99", "name": "HOREN DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 0.8},
+{"code": "BHMP 100", "name": "HIREN BARUAH", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 0.6},
+{"code": "BHMP 101", "name": "RUBUL DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.04},
+{"code": "BHMP 102", "name": "DHURBAJYOTI DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 1.73},
+{"code": "BHMP 103", "name": "RUDHA DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 3.5},
+{"code": "BHMP 104", "name": "SANJIB DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 0.96},
+{"code": "BHMP 105", "name": "GHONEN DEKA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 0.66},
+{"code": "BHMP 106", "name": "RUBUL DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.04},
+{"code": "BHMP 107", "name": "RANJAN DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 1.0},
+{"code": "BHMP 108", "name": "BIPUL BHUMIJ", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 0.53},
+{"code": "BHMP 109", "name": "BIRESWAR DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.67},
+{"code": "BHMP 110", "name": "NIREN DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 1.2},
+{"code": "BHMP 111", "name": "BHABAKANTA DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.13},
+{"code": "BHMP 112", "name": "MONJYOTI DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.13},
+{"code": "BHMP 113", "name": "KINARAM DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 0.4},
+{"code": "BHMP 114", "name": "DINANATH DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 0.26},
+{"code": "BHMP 115", "name": "LAMVIT DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 0.8},
+{"code": "BHMP 116", "name": "LOVIT DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 1.2},
+{"code": "BHMP 117", "name": "KHIRUD DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.0},
+{"code": "BHMP 118", "name": "DEBAJIT DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.4},
+{"code": "BHMP 119", "name": "RATUL DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 1.73},
+{"code": "BHMP 120", "name": "MOLEN DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.67},
+{"code": "BHMP 121", "name": "RUBUL DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 7.5},
+{"code": "BHMP 122", "name": "JAHARLAL RAJUWAR", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.46},
+{"code": "BHMP 123", "name": "AMULYA DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.27},
+{"code": "BHMP 124", "name": "BHARAT DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.4},
+{"code": "BHMP 125", "name": "JITU DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 1.87},
+{"code": "BHMP 126", "name": "KUMUD GOGOI", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.27},
+{"code": "BHMP 127", "name": "TILENDRA DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.0},
+{"code": "BHMP 128", "name": "GHANAKANTA DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 1.73},
+{"code": "BHMP 129", "name": "KESHAB GOGOI", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.27},
+{"code": "BHMP 130", "name": "KHIRUD DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.4},
+{"code": "BHMP 131", "name": "NIBHA DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 1.73},
+{"code": "BHMP 132", "name": "NITUPARNA DAS", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 2.0},
+{"code": "BHMP 133", "name": "JAYANTA DAS", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 1.73},
+{"code": "BHMP 134", "name": "SURAJ DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 1.87},
+{"code": "BHMP 135", "name": "LACHIT DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 1.73},
+{"code": "BHMP 136", "name": "ROHIT DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 0.53},
+{"code": "BHMP 137", "name": "RITURAJ DUTTA", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 0.93},
+{"code": "BHMP 138", "name": "NIKHIL RANJAN SARMAH", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 0.53},
+{"code": "BHMP 139", "name": "LAKHIDHAR DAS", "agent": "HEMANTA DUTTA (DUTTA TF)", "landHa": 0.26},
+{"code": "BHMP 140", "name": "DIPAK SHAH (DIPAK TF)", "agent": "DIPAK SHAH", "landHa": 0.53},
+{"code": "BHMP 141", "name": "SABITRI SHAH", "agent": "DIPAK SHAH", "landHa": 2.87},
+{"code": "BHMP 142", "name": "BABULAL MAJHI", "agent": "DIPAK SHAH", "landHa": 0.53},
+{"code": "BHMP 143", "name": "PRABATI SAHU", "agent": "DIPAK SHAH", "landHa": 0.4},
+{"code": "BHMP 144", "name": "GOLAP TELI", "agent": "DIPAK SHAH", "landHa": 0.4},
+{"code": "BHMP 145", "name": "JUNA MAHILI", "agent": "DIPAK SHAH", "landHa": 0.53},
+{"code": "BHMP 146", "name": "DHUKLAL SAHU", "agent": "DIPAK SHAH", "landHa": 0.4},
+{"code": "BHMP 147", "name": "RAJESH GOWALA", "agent": "DIPAK SHAH", "landHa": 0.46},
+{"code": "BHMP 148", "name": "SANTUS TANTI", "agent": "DIPAK SHAH", "landHa": 0.8},
+{"code": "BHMP 149", "name": "SHYAM LAL SAHU", "agent": "DIPAK SHAH", "landHa": 0.4},
+{"code": "BHMP 150", "name": "BIJOY SHAH", "agent": "DIPAK SHAH", "landHa": 0.53},
+{"code": "BHMP 151", "name": "RAJESH MAJHI", "agent": "DIPAK SHAH", "landHa": 0.53},
+{"code": "BHMP 152", "name": "PRABHATI DEVI SAHU", "agent": "DIPAK SHAH", "landHa": 0.26},
+{"code": "BHMP 153", "name": "PRABHAT VAISHNAB", "agent": "DIPAK SHAH", "landHa": 0.47},
+{"code": "BHMP 154", "name": "SHYAM THAKUR", "agent": "DIPAK SHAH", "landHa": 0.4},
+{"code": "BHMP 155", "name": "SUSIL TASA", "agent": "DIPAK SHAH", "landHa": 4.2},
+{"code": "BHMP 156", "name": "SUNIL BARLA MURAH", "agent": "DIPAK SHAH", "landHa": 0.2},
+{"code": "BHMP 157", "name": "RAJEN TELI", "agent": "DIPAK SHAH", "landHa": 0.66},
+{"code": "BHMP 158", "name": "RAMPRASAD TELI", "agent": "DIPAK SHAH", "landHa": 0.26},
+{"code": "BHMP 159", "name": "DIPU CHUTIA", "agent": "DIPAK SHAH", "landHa": 0.53},
+{"code": "BHMP 160", "name": "SUREN DAS", "agent": "DIPAK SHAH", "landHa": 0.26},
+{"code": "BHMP 161", "name": "PHULESWAR DOWARAH", "agent": "DIPAK SHAH", "landHa": 0.4},
+{"code": "BHMP 162", "name": "KAMALESWAR GOGOI", "agent": "DIPAK SHAH", "landHa": 0.26},
+{"code": "BHMP 163", "name": "PARAG MORAN", "agent": "DIPAK SHAH", "landHa": 0.2},
+{"code": "BHMP 164", "name": "CHUNAKU MURA", "agent": "DIPAK SHAH", "landHa": 0.2},
+{"code": "BHMP 165", "name": "BHADRA GOGOI", "agent": "DIPAK SHAH", "landHa": 0.2},
+{"code": "BHMP 166", "name": "HEMAKANTA GOGOI", "agent": "DIPAK SHAH", "landHa": 0.2},
+{"code": "BHMP 167", "name": "MANIK GOGOI", "agent": "DIPAK SHAH", "landHa": 0.26},
+{"code": "BHMP 168", "name": "PRADIP DOWARAH", "agent": "DIPAK SHAH", "landHa": 0.47},
+{"code": "BHMP 169", "name": "PURNAJYOTI GOGOI", "agent": "DIPAK SHAH", "landHa": 0.4},
+{"code": "BHMP 170", "name": "ANANTA DOWARAH", "agent": "DIPAK SHAH", "landHa": 1.06},
+{"code": "BHMP 171", "name": "SANJIB BARUAH", "agent": "DIPAK SHAH", "landHa": 0.93},
+{"code": "BHMP 172", "name": " PRODEEP KR GUPTA (TRIVENI TF)", "agent": "PRODIP KUMAR GUPTA", "landHa": 3.33},
+{"code": "BHMP 173", "name": "SUNITA GUPTA", "agent": "PRODIP KUMAR GUPTA", "landHa": 1.33},
+{"code": "BHMP 174", "name": "RADHAKRISHAN PRASAD", "agent": "PRODIP KUMAR GUPTA", "landHa": 5.33},
+{"code": "BHMP 175", "name": "PAKALU MURA", "agent": "PRODIP KUMAR GUPTA", "landHa": 5.5},
+{"code": "BHMP 176", "name": "BROJANATH PATOR", "agent": "PRODIP KUMAR GUPTA", "landHa": 4.0},
+{"code": "BHMP 177", "name": "MADAN YADAV", "agent": "PRODIP KUMAR GUPTA", "landHa": 7.0},
+{"code": "BHMP 178", "name": "KALAWATI DEVI", "agent": "PRODIP KUMAR GUPTA", "landHa": 3.33},
+{"code": "BHMP 179", "name": "ARUP GOHAIN (RUPJYOTI TF)", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.26},
+{"code": "BHMP 180", "name": "PARTHA NATH KALITA", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 1.61},
+{"code": "BHMP 181", "name": "PRADIP BARUAH", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.66},
+{"code": "BHMP 182", "name": "JOTIN BARUAH", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 2.56},
+{"code": "BHMP 183", "name": "SOBITA GOHAIN", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 2.66},
+{"code": "BHMP 184", "name": "DENIAL SURIN", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.26},
+{"code": "BHMP 185", "name": "RAJESH PRAJA", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 1.48},
+{"code": "BHMP 186", "name": "CHINU GOHAIN", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 1.34},
+{"code": "BHMP 187", "name": "DILIP GOGOI", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.39},
+{"code": "BHMP 188", "name": "THUGEN GOHAIN", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 2.13},
+{"code": "BHMP 189", "name": "JAGU URANG", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.26},
+{"code": "BHMP 190", "name": "DULESH BARUAH", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.53},
+{"code": "BHMP 191", "name": "CHUTU BORAIK", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.53},
+{"code": "BHMP 192", "name": "ELIUS INDUWAR", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.53},
+{"code": "BHMP 193", "name": "UMA MECH", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 1.75},
+{"code": "BHMP 194", "name": "SIRINA URANG", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.4},
+{"code": "BHMP 195", "name": "BHARAT URANG", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.26},
+{"code": "BHMP 196", "name": "NABAJYOTI KURMI", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.4},
+{"code": "BHMP 197", "name": "HUKUM CH. KURMI", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.8},
+{"code": "BHMP 198", "name": "PRABHAT BURAGOHAIN", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.13},
+{"code": "BHMP 199", "name": "JINTU BARUAH", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.8},
+{"code": "BHMP 200", "name": "SOURAVJYOTI BARUAH", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.13},
+{"code": "BHMP 201", "name": "AKON BARUAH", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.53},
+{"code": "BHMP 202", "name": "MAHABIR KURMI", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.6},
+{"code": "BHMP 203", "name": "PRADIP KARMAKAR", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.2},
+{"code": "BHMP 204", "name": "BIKEN URANG", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.13},
+{"code": "BHMP 205", "name": "DAYA KURMI", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.2},
+{"code": "BHMP 206", "name": " TILOK SORAK", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.4},
+{"code": "BHMP 207", "name": "SANJIB HADIQUE", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.8},
+{"code": "BHMP 208", "name": "GOPAL PHUKON", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.66},
+{"code": "BHMP 209", "name": "MANIK KURMI", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.33},
+{"code": "BHMP 210", "name": "DABANTI GOHAIN", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.47},
+{"code": "BHMP 211", "name": "PRADIP BARUAH", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.66},
+{"code": "BHMP 212", "name": "PUNENDRA BARUAH", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.53},
+{"code": "BHMP 213", "name": "ABHIJIT TANTI", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.53},
+{"code": "BHMP 214", "name": "RUBEN TOPNO", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 2.01},
+{"code": "BHMP 215", "name": "RANJIT BARLA", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 1.02},
+{"code": "BHMP 216", "name": "RAMESH TOPNO", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 1.0},
+{"code": "BHMP 217", "name": "MONUJ TOPNO", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 1.12},
+{"code": "BHMP 218", "name": "MANGAL BAGH", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.53},
+{"code": "BHMP 219", "name": "MAMONI PATOR", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 1.05},
+{"code": "BHMP 220", "name": "JOHAN BHENGRA", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.46},
+{"code": "BHMP 221", "name": "DINESH TOPNO", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 1.02},
+{"code": "BHMP 222", "name": "ELIAS MURA", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 1.01},
+{"code": "BHMP 223", "name": "BIJOY KUJUR", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.26},
+{"code": "BHMP 224", "name": "AGHUNU MUNDA", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 1.0},
+{"code": "BHMP 225", "name": "DHANTU  GOGOI", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.4},
+{"code": "BHMP 226", "name": "PRONALI GOGOI", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.53},
+{"code": "BHMP 227", "name": "ANUPOM GOHAIN", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.8},
+{"code": "BHMP 228", "name": "MRINAL BARUAH", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 0.53},
+{"code": "BHMP 229", "name": "HUBHARAM GOHAIN", "agent": "ARUP GOHAIN (RUPJYOTI TF)", "landHa": 1.06},
+{"code": "BHMP 230", "name": "NITYA GUNJAN DOWARAH (DIMPI TF)", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 0.66},
+{"code": "BHMP 231", "name": "CHANDRA PHUKAN", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 0.66},
+{"code": "BHMP 232", "name": "PRABHAT GOHAIN", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 0.8},
+{"code": "BHMP 233", "name": "LAKHINATH KONWAR", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 2.8},
+{"code": "BHMP 234", "name": "RADHA KRISHNA SAHA", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 3.33},
+{"code": "BHMP 235", "name": "LACHIT BORAH", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 3.33},
+{"code": "BHMP 236", "name": "JUNU BARUAH", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 6.0},
+{"code": "BHMP 237", "name": "SINGDHA BARUAH", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 5.0},
+{"code": "BHMP 238", "name": "SURESH BORAH", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 2.0},
+{"code": "BHMP 239", "name": "SURAJEET BORAH", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 1.33},
+{"code": "BHMP 240", "name": "JAHNABI BARUAH", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 4.0},
+{"code": "BHMP 241", "name": "GOGOT BORAH", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 1.6},
+{"code": "BHMP 242", "name": "KALAWATI DEVI", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 2.66},
+{"code": "BHMP 243", "name": "BABUL GOGOI", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 0.26},
+{"code": "BHMP 244", "name": "CHANDAN DIHINGIA", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 1.4},
+{"code": "BHMP 245", "name": "TILEN GOGOI", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 2.66},
+{"code": "BHMP 246", "name": "BISHWAJEET GOGOI", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 0.8},
+{"code": "BHMP 247", "name": "HEERA GOGOI", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 6.0},
+{"code": "BHMP 248", "name": "DEBESH DUTTA", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 0.4},
+{"code": "BHMP 249", "name": "NABIN GOGOI", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 5.0},
+{"code": "BHMP 250", "name": "BIJOY GOGOI", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 4.0},
+{"code": "BHMP 251", "name": "MANASHJYOTI GOGOI", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 0.47},
+{"code": "BHMP 252", "name": "LILA DIHINGIA", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 2.0},
+{"code": "BHMP 253", "name": "SANJIB KUMAR GOGOI", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 0.8},
+{"code": "BHMP 254", "name": "SURESH KURMI", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 1.66},
+{"code": "BHMP 255", "name": "RAJDEEP GOGOI", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 6.0},
+{"code": "BHMP 256", "name": "RADHAKANTA SHARMA", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 3.4},
+{"code": "BHMP 257", "name": "DEBAJIT CHAKRABATY", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 2.93},
+{"code": "BHMP 258", "name": "PUNANDA MECH", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 0.26},
+{"code": "BHMP 259", "name": "SURAJIT BARUAH", "agent": "NITYA GUNJAN DOWARAH (DIMPI TF)", "landHa": 5.93},
+{"code": "BHMP 260", "name": "PARIKHIT DUTTA", "agent": "PARAKHIT DUTTA", "landHa": 1.33},
+{"code": "BHMP 261", "name": "GUPAL GOGOI", "agent": "PARAKHIT DUTTA", "landHa": 6.66},
+{"code": "BHMP 262", "name": "MRIDUL DUTTA", "agent": "PARAKHIT DUTTA", "landHa": 4.0},
+{"code": "BHMP 263", "name": "BISHESWAR GOGOI", "agent": "PARAKHIT DUTTA", "landHa": 6.0},
+{"code": "BHMP 264", "name": "ANIL GOGOI", "agent": "PARAKHIT DUTTA", "landHa": 4.4},
+{"code": "BHMP 265", "name": "MUHIM CHATRADHORA", "agent": "PARAKHIT DUTTA", "landHa": 1.86},
+{"code": "BHMP 266", "name": "RANJIT DAS", "agent": "PARAKHIT DUTTA", "landHa": 3.33},
+{"code": "BHMP 267", "name": "PUTUL DAS", "agent": "PARAKHIT DUTTA", "landHa": 3.33},
+{"code": "BHMP 268", "name": "DIBYAJYOTI DUTTA", "agent": "PARAKHIT DUTTA", "landHa": 0.66},
+{"code": "BHMP 269", "name": "MUNIN DUTTA", "agent": "PARAKHIT DUTTA", "landHa": 0.93},
+{"code": "BHMP 270", "name": "DIKHIT DUTTA", "agent": "PARAKHIT DUTTA", "landHa": 5.2},
+{"code": "BHMP 271", "name": "RUBUL DUTTA", "agent": "PARAKHIT DUTTA", "landHa": 1.06},
+{"code": "BHMP 272", "name": "BIJIT DUTTA", "agent": "PARAKHIT DUTTA", "landHa": 0.4},
+{"code": "BHMP 273", "name": "BIPUL DUTTA", "agent": "PARAKHIT DUTTA", "landHa": 0.66},
+{"code": "BHMP 274", "name": "DEEP DUTTA", "agent": "PARAKHIT DUTTA", "landHa": 0.53},
+{"code": "BHMP 275", "name": "TRIDEEP DUTTA", "agent": "PARAKHIT DUTTA", "landHa": 0.66},
+{"code": "BHMP 276", "name": "MADHUJYA DUTTA", "agent": "MADHUJYA DUTTA", "landHa": 1.38},
+{"code": "BHMP 277", "name": "BINANDA DAS", "agent": "MADHUJYA DUTTA", "landHa": 1.0},
+{"code": "BHMP 278", "name": "SWAPAN KUMAR DAS", "agent": "MADHUJYA DUTTA", "landHa": 3.16},
+{"code": "BHMP 279", "name": "BULAN DUTTA", "agent": "MADHUJYA DUTTA", "landHa": 2.0},
+{"code": "BHMP 280", "name": "BITUPAN DUTTA", "agent": "MADHUJYA DUTTA", "landHa": 2.8},
+{"code": "BHMP 281", "name": "NOREN DIHINGIA", "agent": "MADHUJYA DUTTA", "landHa": 6.5},
+{"code": "BHMP 282", "name": "BIPUL GOGOI", "agent": "MADHUJYA DUTTA", "landHa": 0.93},
+{"code": "BHMP 283", "name": "MONUJ DUTTA", "agent": "MADHUJYA DUTTA", "landHa": 0.13},
+{"code": "BHMP 284", "name": "KUKIL DUTTA", "agent": "MADHUJYA DUTTA", "landHa": 2.0},
+{"code": "BHMP 285", "name": "HITENDRA DUTTA", "agent": "MADHUJYA DUTTA", "landHa": 0.66},
+{"code": "BHMP 286", "name": "KUMUD DUTTA", "agent": "MADHUJYA DUTTA", "landHa": 1.3},
+{"code": "BHMP 287", "name": "PALAKH BHUYAN", "agent": "MADHUJYA DUTTA", "landHa": 0.4},
+{"code": "BHMP 288", "name": "TRAILUKYA DUTTA", "agent": "MADHUJYA DUTTA", "landHa": 0.26},
+{"code": "BHMP 289", "name": "KASHAB GOGOI", "agent": "MADHUJYA DUTTA", "landHa": 0.26},
+{"code": "BHMP 290", "name": "TUTUMONI PATNAYAK", "agent": "MADHUJYA DUTTA", "landHa": 3.5},
+{"code": "BHMP 291", "name": "JADAV KUMAR DUTTA", "agent": "MADHUJYA DUTTA", "landHa": 1.33},
+{"code": "BHMP 292", "name": "PARTHA PROTIM BARUAH", "agent": "MADHUJYA DUTTA", "landHa": 2.0},
+{"code": "BHMP 293", "name": "PREM CHAND KUMBHAKAR", "agent": "MADHUJYA DUTTA", "landHa": 4.66},
+{"code": "BHMP 294", "name": "MD JAHANUDDIN AHMED", "agent": "MADHUJYA DUTTA", "landHa": 4.0},
+{"code": "BHMP 295", "name": "BISHASWAR KUMAR", "agent": "MADHUJYA DUTTA", "landHa": 3.0},
+{"code": "BHMP 296", "name": "ALIP BARUAH", "agent": "MADHUJYA DUTTA", "landHa": 3.0},
+{"code": "BHMP 297", "name": "RUPAM BARUAH (SURABHI TF)", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 0.48},
+{"code": "BHMP 298", "name": "JUNA MAHILI", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 0.53},
+{"code": "BHMP 299", "name": "SURAJ PD. SAHU", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 1.92},
+{"code": "BHMP 300", "name": "SURESH MAHILI", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 0.47},
+{"code": "BHMP 301", "name": "GAYTRI MAHILI", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 0.47},
+{"code": "BHMP 302", "name": "SUNIL BARUAH", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 4.2},
+{"code": "BHMP 303", "name": "RAJDEEP GOHAIN", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 2.33},
+{"code": "BHMP 304", "name": "NAMA URANG", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 2.93},
+{"code": "BHMP 305", "name": "ARUN GOGOI", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 4.33},
+{"code": "BHMP 306", "name": "JITEN GOGOI", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 1.53},
+{"code": "BHMP 307", "name": "MOON GOGOI", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 1.6},
+{"code": "BHMP 308", "name": "ANILA GOGOI", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 2.0},
+{"code": "BHMP 309", "name": "RAMKUMAR URANG", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 3.13},
+{"code": "BHMP 310", "name": "SUNIL URANG", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 3.0},
+{"code": "BHMP 311", "name": "PRAKHANTA GOGOI", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 2.86},
+{"code": "BHMP 312", "name": "DEEPAK MAHILI", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 3.33},
+{"code": "BHMP 313", "name": "PURAN URANG", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 3.86},
+{"code": "BHMP 314", "name": "DILIP BARUAH", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 1.73},
+{"code": "BHMP 315", "name": "RUBEL MINZ", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 5.06},
+{"code": "BHMP 316", "name": "MUNIN BARUAH", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 3.46},
+{"code": "BHMP 317", "name": "LAKHIRAM MAHILI", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 5.46},
+{"code": "BHMP 318", "name": "NIRMALI PHUKON", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 3.6},
+{"code": "BHMP 319", "name": "SUNIL URANG", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 0.33},
+{"code": "BHMP 320", "name": "BIHULA CHETIA", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 1.46},
+{"code": "BHMP 321", "name": "JUGESWAR PATOR", "agent": "RUPAM BARUAH (SURABHI TF)", "landHa": 4.4},
+{"code": "BHMP 322", "name": "SANTUS SAHU (SRI RAM TF)", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 2.8},
+{"code": "BHMP 323", "name": "CHIRIANJAN GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 1.46},
+{"code": "BHMP 324", "name": "JITEN KASHYAP", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 2.93},
+{"code": "BHMP 325", "name": "LILA KANTA TELI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.13},
+{"code": "BHMP 326", "name": "DHARMA KANTA CHUTIA", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.26},
+{"code": "BHMP 327", "name": "PARTHAJIT GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 6.03},
+{"code": "BHMP 328", "name": "MOFIJUN AHMED", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 1.53},
+{"code": "BHMP 329", "name": "BINDU GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 4.26},
+{"code": "BHMP 330", "name": "NIKI DUTTA", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 3.06},
+{"code": "BHMP 331", "name": "DOLI GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 2.13},
+{"code": "BHMP 332", "name": "BISHNU GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 1.73},
+{"code": "BHMP 333", "name": "DIPANJOLI BORPATRA", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 3.06},
+{"code": "BHMP 334", "name": "BIKUL GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 1.73},
+{"code": "BHMP 335", "name": "TILESWAR CHUTIA", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.26},
+{"code": "BHMP 336", "name": "ROHESWAR GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 1.73},
+{"code": "BHMP 337", "name": "BOLIN GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.13},
+{"code": "BHMP 338", "name": "GONESH BORAH", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 1.53},
+{"code": "BHMP 339", "name": "LUHIT GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 3.33},
+{"code": "BHMP 340", "name": "BHUPEN GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 2.0},
+{"code": "BHMP 341", "name": "NANU TELI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.53},
+{"code": "BHMP 342", "name": "PABAN GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.4},
+{"code": "BHMP 343", "name": "TARUN KURMI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.53},
+{"code": "BHMP 344", "name": "KAMAL GOHAIN", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.66},
+{"code": "BHMP 345", "name": "LOVIT BARUAH", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 1.47},
+{"code": "BHMP 346", "name": "LALU PATOR", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.4},
+{"code": "BHMP 347", "name": "JUNABOR HANDIQUE", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.13},
+{"code": "BHMP 348", "name": "PROHLAD PATOR", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.93},
+{"code": "BHMP 349", "name": "RATNA BARUAH", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.26},
+{"code": "BHMP 350", "name": "DANDI GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 6.61},
+{"code": "BHMP 351", "name": "AJANTO GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.4},
+{"code": "BHMP 352", "name": "KISHAN GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.4},
+{"code": "BHMP 353", "name": "KUSHAL HANDIQUE", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.93},
+{"code": "BHMP 354", "name": "ABONI GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 1.2},
+{"code": "BHMP 355", "name": "NOREN HANDIQUE", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.53},
+{"code": "BHMP 356", "name": "DHANTU  GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.4},
+{"code": "BHMP 357", "name": "MOHIRAM RAJWAR", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.26},
+{"code": "BHMP 358", "name": "NITYA GOGOI", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.53},
+{"code": "BHMP 359", "name": "ANANTA CHETIA", "agent": "SANTUS SAHU (SRI RAM TF)", "landHa": 0.8},
+{"code": "BHMP 360", "name": "ROHTAS VERMA (KESHARBARI TF)", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 2.92},
+{"code": "BHMP 361", "name": "MONIKA VERMA", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 1.65},
+{"code": "BHMP 362", "name": "REKHA RANI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 3.85},
+{"code": "BHMP 363", "name": "VIVEK KASHYAP", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 3.49},
+{"code": "BHMP 364", "name": "RINKU MURA", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.26},
+{"code": "BHMP 365", "name": "ANJU CHAKRAVARTY", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.95},
+{"code": "BHMP 366", "name": "JUGEN BORPATRA", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 1.06},
+{"code": "BHMP 367", "name": "BUDHESWAR KURMI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.73},
+{"code": "BHMP 368", "name": "TARUN DOWARAH", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.4},
+{"code": "BHMP 369", "name": "RUPAK CHUTIA", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.47},
+{"code": "BHMP 370", "name": "BINOD KURMI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.4},
+{"code": "BHMP 371", "name": "HEMANTA GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.26},
+{"code": "BHMP 372", "name": "SUREN KURMI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.4},
+{"code": "BHMP 373", "name": "BHASKAR GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.26},
+{"code": "BHMP 374", "name": "ABHIJIT GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.2},
+{"code": "BHMP 375", "name": "MONTU SHARMA", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.26},
+{"code": "BHMP 376", "name": "HEMANTI GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.33},
+{"code": "BHMP 377", "name": "NITUL KUMAR GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.4},
+{"code": "BHMP 378", "name": "DHIREN GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 2.0},
+{"code": "BHMP 379", "name": "KISHORE GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 2.93},
+{"code": "BHMP 380", "name": "MONUJ GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.66},
+{"code": "BHMP 381", "name": "KARUN GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.66},
+{"code": "BHMP 382", "name": "PRASANTA KR. CHAKRAVARTY", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.85},
+{"code": "BHMP 383", "name": "CHITRALEKHA GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.26},
+{"code": "BHMP 384", "name": "JAYANTA GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.2},
+{"code": "BHMP 385", "name": "RANJIT KUMAR GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.4},
+{"code": "BHMP 386", "name": "BHABEN GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.26},
+{"code": "BHMP 387", "name": "SARAT HAZARIKA", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 2.4},
+{"code": "BHMP 388", "name": "NOMEE GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.87},
+{"code": "BHMP 389", "name": "SURABHI PHUKAN", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 1.06},
+{"code": "BHMP 390", "name": "CHIRANJIT GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.6},
+{"code": "BHMP 391", "name": "JAYANTA BORPATRA", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 2.0},
+{"code": "BHMP 392", "name": "PROTICK JYOTI BORGOHAIN", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 2.27},
+{"code": "BHMP 393", "name": "JUGESWAR TELI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.53},
+{"code": "BHMP 394", "name": "JUGEN CHUTIA", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.2},
+{"code": "BHMP 395", "name": "GOURI BURAGOHAIN", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 1.6},
+{"code": "BHMP 396", "name": "NIPEN SAIKIA", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 3.33},
+{"code": "BHMP 397", "name": "BIBEKA BORPATRA", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 2.0},
+{"code": "BHMP 398", "name": "UTTAM GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 2.93},
+{"code": "BHMP 399", "name": "DULEN GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.26},
+{"code": "BHMP 400", "name": "MOHESWAR BARUAH", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 0.53},
+{"code": "BHMP 401", "name": "JITEN GOGOI", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 2.93},
+{"code": "BHMP 402", "name": "NUEL HASSA", "agent": "ROHTAS VERMA (KESHARBARI TF)", "landHa": 4.53},
+{"code": "BHMP 403", "name": "WAHID HUSSAIN", "agent": "WAHID HUSSAIN", "landHa": 5.0},
+{"code": "BHMP 404", "name": "MD ANJUM HUSSAIN", "agent": "WAHID HUSSAIN", "landHa": 0.8},
+{"code": "BHMP 405", "name": "MD NAIMUL HUSSAIN", "agent": "WAHID HUSSAIN", "landHa": 0.86},
+{"code": "BHMP 406", "name": "MOHAN TANTI", "agent": "WAHID HUSSAIN", "landHa": 0.45},
+{"code": "BHMP 407", "name": "SUNIL TANTI", "agent": "WAHID HUSSAIN", "landHa": 2.8},
+{"code": "BHMP 408", "name": "NAZIBUL HUSSAIN", "agent": "WAHID HUSSAIN", "landHa": 1.4},
+{"code": "BHMP 409", "name": "MINTU HADIQUE", "agent": "WAHID HUSSAIN", "landHa": 1.33},
+{"code": "BHMP 410", "name": "DANDI GOGOI", "agent": "WAHID HUSSAIN", "landHa": 6.61},
+{"code": "BHMP 411", "name": "HUNTU GOGOI", "agent": "WAHID HUSSAIN", "landHa": 0.6},
+{"code": "BHMP 412", "name": "SONTUSH HANDIQUE", "agent": "WAHID HUSSAIN", "landHa": 0.13},
+{"code": "BHMP 413", "name": "ASONI URANG", "agent": "WAHID HUSSAIN", "landHa": 0.4},
+{"code": "BHMP 414", "name": "KHOGEN SORAK", "agent": "WAHID HUSSAIN", "landHa": 3.3},
+{"code": "BHMP 415", "name": "LILY GOGOI", "agent": "WAHID HUSSAIN", "landHa": 1.99},
+{"code": "BHMP 416", "name": "DINESH URANG", "agent": "WAHID HUSSAIN", "landHa": 0.66},
+{"code": "BHMP 417", "name": "BASHATA BARUAH", "agent": "WAHID HUSSAIN", "landHa": 0.53},
+{"code": "BHMP 418", "name": "SUNIL BHAKTA", "agent": "WAHID HUSSAIN", "landHa": 0.39},
+{"code": "BHMP 419", "name": "MAJIN BARUAH", "agent": "WAHID HUSSAIN", "landHa": 0.53},
+{"code": "BHMP 420", "name": "ARUN BHAKTA", "agent": "WAHID HUSSAIN", "landHa": 0.8},
+{"code": "BHMP 421", "name": "NARAYAN SORAK", "agent": "WAHID HUSSAIN", "landHa": 0.66},
+{"code": "BHMP 422", "name": "SAHODEV PATOR", "agent": "WAHID HUSSAIN", "landHa": 0.93},
+{"code": "BHMP 423", "name": "KUMUD URANG", "agent": "WAHID HUSSAIN", "landHa": 0.4},
+{"code": "BHMP 424", "name": "SUBHAS URANG", "agent": "WAHID HUSSAIN", "landHa": 1.6},
+{"code": "BHMP 425", "name": "RUBUL HANDIQUE", "agent": "WAHID HUSSAIN", "landHa": 0.53},
+{"code": "BHMP 426", "name": "RUPAM URANG", "agent": "WAHID HUSSAIN", "landHa": 0.4},
+{"code": "BHMP 427", "name": "ASHU PATOR", "agent": "WAHID HUSSAIN", "landHa": 0.6},
+{"code": "BHMP 428", "name": "PURAON PATOR", "agent": "WAHID HUSSAIN", "landHa": 0.4},
+{"code": "BHMP 429", "name": "NALIA GOGOI", "agent": "WAHID HUSSAIN", "landHa": 0.4},
+{"code": "BHMP 430", "name": "PRADIP GOHAIN", "agent": "WAHID HUSSAIN", "landHa": 0.33},
+{"code": "BHMP 431", "name": "JAYANTA CHETIA", "agent": "WAHID HUSSAIN", "landHa": 0.8},
+{"code": "BHMP 432", "name": "SANJOY GOHAIN", "agent": "WAHID HUSSAIN", "landHa": 0.26},
+{"code": "BHMP 433", "name": "ROMESH GOHAIN", "agent": "WAHID HUSSAIN", "landHa": 0.26},
+{"code": "BHMP 434", "name": "BINDHACHAL THAKUR (DURGA TF)", "agent": "BINDHACHAL THAKUR (DURGA TF)", "landHa": 5.0},
+{"code": "BHMP 435", "name": "MANIK PATOR", "agent": "BINDHACHAL THAKUR (DURGA TF)", "landHa": 4.0},
+{"code": "BHMP 436", "name": "SIBNATH THAKUR", "agent": "BINDHACHAL THAKUR (DURGA TF)", "landHa": 6.0},
+{"code": "BHMP 437", "name": "BIJOY SOREN", "agent": "BINDHACHAL THAKUR (DURGA TF)", "landHa": 7.0},
+{"code": "BHMP 438", "name": "NIVA RANI GORDA", "agent": "BINDHACHAL THAKUR (DURGA TF)", "landHa": 1.06},
+{"code": "BHMP 439", "name": "SUBAS PASSI", "agent": "BINDHACHAL THAKUR (DURGA TF)", "landHa": 3.0},
+{"code": "BHMP 440", "name": "MONGAL GOWALA", "agent": "BINDHACHAL THAKUR (DURGA TF)", "landHa": 0.93},
+{"code": "BHMP 441", "name": "MD ABJAL ANSARI", "agent": "MD ABJAL ANSARI", "landHa": 0.5},
+{"code": "BHMP 442", "name": "SHAMSUDDIN ANSARI", "agent": "MD ABJAL ANSARI", "landHa": 0.93},
+{"code": "BHMP 443", "name": "MUKTINATH SINGH", "agent": "MD ABJAL ANSARI", "landHa": 0.93},
+{"code": "BHMP 444", "name": "AJIT GHATOWER", "agent": "MD ABJAL ANSARI", "landHa": 0.13},
+{"code": "BHMP 445", "name": "BHULARAM SAHU", "agent": "MD ABJAL ANSARI", "landHa": 1.07},
+{"code": "BHMP 446", "name": "SUCHITRA SURIN", "agent": "MD ABJAL ANSARI", "landHa": 1.13},
+{"code": "BHMP 447", "name": "KRISHNA LAL VAISHNOV", "agent": "MD ABJAL ANSARI", "landHa": 0.33},
+{"code": "BHMP 448", "name": "PROBHULAL VAISHNAV", "agent": "MD ABJAL ANSARI", "landHa": 0.33},
+{"code": "BHMP 449", "name": "BIJOY SHAH", "agent": "MD ABJAL ANSARI", "landHa": 0.53},
+{"code": "BHMP 450", "name": "YUGALAKISHOR SINGH", "agent": "MD ABJAL ANSARI", "landHa": 0.27},
+{"code": "BHMP 451", "name": "SUBODH DEBNATH", "agent": "MD ABJAL ANSARI", "landHa": 0.27},
+{"code": "BHMP 452", "name": "JAWAHAR PD. SHAH", "agent": "MD ABJAL ANSARI", "landHa": 2.43},
+{"code": "BHMP 453", "name": "TAPASH KONWAR", "agent": "MD ABJAL ANSARI", "landHa": 1.34},
+{"code": "BHMP 454", "name": "SUNIL BHUMIJ", "agent": "MD ABJAL ANSARI", "landHa": 0.88},
+{"code": "BHMP 455", "name": "BIDYUT TELENGA", "agent": "MD ABJAL ANSARI", "landHa": 3.38},
+{"code": "BHMP 456", "name": "SATPAL SINGH GHATUWAR ", "agent": "MD ABJAL ANSARI", "landHa": 0.26},
+{"code": "BHMP 457", "name": "PRABHAT VAISHNAB", "agent": "MD ABJAL ANSARI", "landHa": 0.4},
+{"code": "BHMP 458", "name": "MONUJ SAWRA ", "agent": "MD ABJAL ANSARI", "landHa": 0.3},
+{"code": "BHMP 459", "name": "RITALAL RAM", "agent": "MD ABJAL ANSARI", "landHa": 0.4},
+{"code": "BHMP 460", "name": "RANJIT CHAURAH", "agent": "MD ABJAL ANSARI", "landHa": 0.06},
+{"code": "BHMP 461", "name": "HARINATH RAM", "agent": "MD ABJAL ANSARI", "landHa": 0.26},
+{"code": "BHMP 462", "name": "ANAT KAHAR", "agent": "MD ABJAL ANSARI", "landHa": 0.16},
+{"code": "BHMP 463", "name": "SUNDARLAL VAISHNAVA", "agent": "MD ABJAL ANSARI", "landHa": 0.53},
+{"code": "BHMP 464", "name": "PRODEEP DOWARAH ", "agent": "MD ABJAL ANSARI", "landHa": 1.0},
+{"code": "BHMP 465", "name": "JYOTIKA CHETIA DOWARAH", "agent": "MD ABJAL ANSARI", "landHa": 2.0},
+{"code": "BHMP 466", "name": "NAYAN DOWARAH", "agent": "MD ABJAL ANSARI", "landHa": 4.2},
+{"code": "BHMP 467", "name": "KONGKONA BARUAH DOWARAH", "agent": "MD ABJAL ANSARI", "landHa": 2.0},
+{"code": "BHMP 468", "name": "LAKHYAJIT DIHINGIA", "agent": "LAKHYAJIT DIHINGIA", "landHa": 0.5},
+{"code": "BHMP 469", "name": "BIREN URANG", "agent": "LAKHYAJIT DIHINGIA", "landHa": 1.0},
+{"code": "BHMP 470", "name": "DIPANTA GOGOI", "agent": "LAKHYAJIT DIHINGIA", "landHa": 0.8},
+{"code": "BHMP 471", "name": "PRANJAL GOHAIN", "agent": "LAKHYAJIT DIHINGIA", "landHa": 0.53},
+{"code": "BHMP 472", "name": "REBA KUMAR GOGOI", "agent": "LAKHYAJIT DIHINGIA", "landHa": 2.0},
+{"code": "BHMP 473", "name": "RUBUL CH. GOGOI", "agent": "LAKHYAJIT DIHINGIA", "landHa": 1.3},
+{"code": "BHMP 474", "name": "RAJIB DIHINGIA", "agent": "LAKHYAJIT DIHINGIA", "landHa": 2.0},
+{"code": "BHMP 475", "name": "LACHIT CHETIA", "agent": "LAKHYAJIT DIHINGIA", "landHa": 0.5},
+{"code": "BHMP 476", "name": "PUTUL CHUTIA", "agent": "LAKHYAJIT DIHINGIA", "landHa": 0.5},
+{"code": "BHMP 477", "name": "DHIRAJ GOGOI", "agent": "LAKHYAJIT DIHINGIA", "landHa": 3.86},
+{"code": "BHMP 478", "name": "PURNIMA GOGOI", "agent": "LAKHYAJIT DIHINGIA", "landHa": 3.6},
+{"code": "BHMP 479", "name": "LAKHIKANTA GOGOI", "agent": "LAKHYAJIT DIHINGIA", "landHa": 4.0},
+{"code": "BHMP 480", "name": "SIRAJ GOGOI", "agent": "LAKHYAJIT DIHINGIA", "landHa": 4.4},
+{"code": "BHMP 481", "name": "NIVAMONI BHARALI", "agent": "LAKHYAJIT DIHINGIA", "landHa": 7.8},
+{"code": "BHMP 482", "name": "HEMAJIT DIHINGIA", "agent": "LAKHYAJIT DIHINGIA", "landHa": 1.6},
+{"code": "BHMP 483", "name": "SANJIT GOGOI", "agent": "LAKHYAJIT DIHINGIA", "landHa": 0.6},
+{"code": "BHMP 484", "name": "ABISH URANG", "agent": "LAKHYAJIT DIHINGIA", "landHa": 0.2},
+{"code": "BHMP 485", "name": "NAYANJYOTI GOHAIN", "agent": "LAKHYAJIT DIHINGIA", "landHa": 1.0},
+{"code": "BHMP 486", "name": "NOREN SHARMA", "agent": "LAKHYAJIT DIHINGIA", "landHa": 5.33},
+{"code": "BHMP 487", "name": "NIRABJIT CHETIA", "agent": "LAKHYAJIT DIHINGIA", "landHa": 1.6},
+{"code": "BHMP 488", "name": "NABIN GOGOI", "agent": "LAKHYAJIT DIHINGIA", "landHa": 0.4},
+{"code": "BHMP 489", "name": "SASIN GOGOI", "agent": "LAKHYAJIT DIHINGIA", "landHa": 4.66},
+{"code": "BHMP 490", "name": "RUPOM GOGOI", "agent": "LAKHYAJIT DIHINGIA", "landHa": 1.66},
+{"code": "BHMP 491", "name": "PRAKHANTA BARUAH", "agent": "LAKHYAJIT DIHINGIA", "landHa": 4.26},
+{"code": "BHMP 492", "name": "PARAG KUMAR BARUAH", "agent": "LAKHYAJIT DIHINGIA", "landHa": 3.2},
+{"code": "BHMP 493", "name": "PITHUBAR CHETIA", "agent": "LAKHYAJIT DIHINGIA", "landHa": 1.73},
+{"code": "BHMP 494", "name": "HOREN KUMAR", "agent": "LAKHYAJIT DIHINGIA", "landHa": 3.33},
+{"code": "BHMP 495", "name": "KARABI GOGOI", "agent": "LAKHYAJIT DIHINGIA", "landHa": 4.2},
+{"code": "BHMP 496", "name": "DHORMESWAR KURMI", "agent": "LAKHYAJIT DIHINGIA", "landHa": 1.8},
+{"code": "BHMP 497", "name": "GIRISH CHETIA", "agent": "LAKHYAJIT DIHINGIA", "landHa": 1.86},
+{"code": "BHMP 498", "name": "RABIN GOGOI", "agent": "LAKHYAJIT DIHINGIA", "landHa": 4.66},
+{"code": "BHMP 499", "name": "MANIK GOGOI", "agent": "LAKHYAJIT DIHINGIA", "landHa": 2.0},
+{"code": "BHMP 500", "name": "DILIP SHAH", "agent": "DILIP SHAH", "landHa": 7.5},
+{"code": "BHMP 501", "name": "SATISH SAHU", "agent": "DILIP SHAH", "landHa": 6.5},
+{"code": "BHMP 502", "name": "SATISH SAHU", "agent": "DILIP SHAH", "landHa": 7.0},
+{"code": "BHMP 503", "name": "KANU AKKA", "agent": "DILIP SHAH", "landHa": 5.0},
+{"code": "BHMP 504", "name": "AJOY MAJHI", "agent": "DILIP SHAH", "landHa": 3.5},
+{"code": "BHMP 505", "name": "RANJIT MAJHI", "agent": "DILIP SHAH", "landHa": 6.0},
+{"code": "BHMP 506", "name": "RAHUL JOYSWAL", "agent": "DILIP SHAH", "landHa": 3.0},
+{"code": "BHMP 507", "name": "ARJUN MAHATU", "agent": "DILIP SHAH", "landHa": 5.0},
+{"code": "BHMP 508", "name": "DINESH MAHATU", "agent": "DILIP SHAH", "landHa": 7.5},
+{"code": "BHMP 509", "name": "SUJYA TELI", "agent": "DILIP SHAH", "landHa": 2.0},
+{"code": "BHMP 510", "name": "NEVU TELI", "agent": "DILIP SHAH", "landHa": 1.0},
+{"code": "BHMP 511", "name": "SANJOY MAJHI", "agent": "DILIP SHAH", "landHa": 0.26},
+{"code": "BHMP 512", "name": "RAJDEU GOWALA", "agent": "DILIP SHAH", "landHa": 0.2},
+{"code": "BHMP 513", "name": "MOHESH MAJI", "agent": "DILIP SHAH", "landHa": 4.5},
+{"code": "BHMP 514", "name": "ASNAI ANSARI", "agent": "DILIP SHAH", "landHa": 2.5},
+{"code": "BHMP 515", "name": "BIJOY LAXMI SHAH", "agent": "BIJOY LAXMI SHAH", "landHa": 1.06},
+{"code": "BHMP 516", "name": "MONTI SAHU", "agent": "MONTI SAHU", "landHa": 2.0},
+{"code": "BHMP 517", "name": "KALYAN GOGOI (BASUMOTI TF)", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.82},
+{"code": "BHMP 518", "name": "TAPAN KR.GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 1.3},
+{"code": "BHMP 519", "name": "KIRAN HAZARIKA", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.26},
+{"code": "BHMP 520", "name": "JOTISH GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.4},
+{"code": "BHMP 521", "name": "DIGANTA BURAGOHAIN", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.26},
+{"code": "BHMP 522", "name": "BIPUL HAZARIKA", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.4},
+{"code": "BHMP 523", "name": "BOGARAM KURMI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.73},
+{"code": "BHMP 524", "name": "MONUJ GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.4},
+{"code": "BHMP 525", "name": "PREMA GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.66},
+{"code": "BHMP 526", "name": "TANKESWAR HAZARIKA", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.93},
+{"code": "BHMP 527", "name": "NIRUD CHETIA", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.46},
+{"code": "BHMP 528", "name": "KIRON DIHINGIA", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.54},
+{"code": "BHMP 529", "name": "RAZDEEP GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.4},
+{"code": "BHMP 530", "name": "JADAV DIHINGIA", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.4},
+{"code": "BHMP 531", "name": "PARENDRA HAZARIKA", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 1.46},
+{"code": "BHMP 532", "name": "PARAGJYOTI KONWAR", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.26},
+{"code": "BHMP 533", "name": "DANDIDHAR BARUAH", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.4},
+{"code": "BHMP 534", "name": "MUNIN GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.4},
+{"code": "BHMP 535", "name": "JIBON GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.4},
+{"code": "BHMP 536", "name": "BIDUL HAZARIKA", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.4},
+{"code": "BHMP 537", "name": "JAYANTA JEET GOGOI ", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 3.73},
+{"code": "BHMP 538", "name": "NIPEN SHARMA", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.66},
+{"code": "BHMP 539", "name": "PITAMBAR GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 2.94},
+{"code": "BHMP 540", "name": "ANIL GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.5},
+{"code": "BHMP 541", "name": "KHOGEN KURMI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.26},
+{"code": "BHMP 542", "name": "MANASH JYOTI GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.13},
+{"code": "BHMP 543", "name": "MONUJ DAS", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.4},
+{"code": "BHMP 544", "name": "DURGA MURHA", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.2},
+{"code": "BHMP 545", "name": "MUHIM GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.2},
+{"code": "BHMP 546", "name": "MANGRA MURAH", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.26},
+{"code": "BHMP 547", "name": "SUSIL GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.53},
+{"code": "BHMP 548", "name": "TILESWAR KURMI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.53},
+{"code": "BHMP 549", "name": "MONTU GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.53},
+{"code": "BHMP 550", "name": "DEBEN KURMI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.53},
+{"code": "BHMP 551", "name": "RUBUL GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.4},
+{"code": "BHMP 552", "name": "DIGANTA KURMI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.53},
+{"code": "BHMP 553", "name": "JIBAN GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.53},
+{"code": "BHMP 554", "name": "PURNIMALA CHETIA", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.26},
+{"code": "BHMP 555", "name": "PRAKHANTA BARUAH", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.26},
+{"code": "BHMP 556", "name": "CHANDRAKANTA BARUAH", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.4},
+{"code": "BHMP 557", "name": "SUSIL GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.8},
+{"code": "BHMP 558", "name": "NITUL GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.66},
+{"code": "BHMP 559", "name": "MANTU GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.8},
+{"code": "BHMP 560", "name": "PRACHUIJYA GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.66},
+{"code": "BHMP 561", "name": "RAJU GOGOI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.8},
+{"code": "BHMP 562", "name": "MANTU KURMI", "agent": "KALYAN GOGOI (BASUMOTI TF)", "landHa": 0.8},
+{"code": "BHMP 563", "name": "MANAKH DAS", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 564", "name": "MONUJ DAS", "agent": "MANAKH DAS", "landHa": 0.51},
+{"code": "BHMP 565", "name": "DHANTI DUTTA ", "agent": "MANAKH DAS", "landHa": 0.66},
+{"code": "BHMP 566", "name": "SUNIL BHUTKONWAR", "agent": "MANAKH DAS", "landHa": 0.33},
+{"code": "BHMP 567", "name": "ROBAT PURTI", "agent": "MANAKH DAS", "landHa": 0.53},
+{"code": "BHMP 568", "name": "WILJON PURTI", "agent": "MANAKH DAS", "landHa": 0.4},
+{"code": "BHMP 569", "name": "DULL GOGOI", "agent": "MANAKH DAS", "landHa": 0.93},
+{"code": "BHMP 570", "name": "RANJIT BONIA", "agent": "MANAKH DAS", "landHa": 0.8},
+{"code": "BHMP 571", "name": "MARIYAS CHANDAN", "agent": "MANAKH DAS", "landHa": 1.2},
+{"code": "BHMP 572", "name": "SAMU BHENGRA", "agent": "MANAKH DAS", "landHa": 1.06},
+{"code": "BHMP 573", "name": "BHIM BAHADUR NEWAR", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 574", "name": "JAGU BAGH", "agent": "MANAKH DAS", "landHa": 0.04},
+{"code": "BHMP 575", "name": "JOHN BAGH", "agent": "MANAKH DAS", "landHa": 1.06},
+{"code": "BHMP 576", "name": "KAILASH CHETRI", "agent": "MANAKH DAS", "landHa": 0.66},
+{"code": "BHMP 577", "name": "JAYANTA DAS", "agent": "MANAKH DAS", "landHa": 0.93},
+{"code": "BHMP 578", "name": "AMRUSH BHENGRA", "agent": "MANAKH DAS", "landHa": 0.53},
+{"code": "BHMP 579", "name": "AJIT BHENGARA", "agent": "MANAKH DAS", "landHa": 0.4},
+{"code": "BHMP 580", "name": "GONESH CHETRI", "agent": "MANAKH DAS", "landHa": 0.13},
+{"code": "BHMP 581", "name": "SANKAR NEWAR", "agent": "MANAKH DAS", "landHa": 0.4},
+{"code": "BHMP 582", "name": "RAJU SURIN", "agent": "MANAKH DAS", "landHa": 0.4},
+{"code": "BHMP 583", "name": "JOCHEF BHENGRA", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 584", "name": "RIMISH BHENGRA", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 585", "name": "RABIN BAGH", "agent": "MANAKH DAS", "landHa": 0.66},
+{"code": "BHMP 586", "name": "SINIHOL PURTY", "agent": "MANAKH DAS", "landHa": 1.06},
+{"code": "BHMP 587", "name": "NAYAN KUMAR", "agent": "MANAKH DAS", "landHa": 0.4},
+{"code": "BHMP 588", "name": "JYOTIPRASHAD MECH", "agent": "MANAKH DAS", "landHa": 0.93},
+{"code": "BHMP 589", "name": "KUNU DAS", "agent": "MANAKH DAS", "landHa": 0.27},
+{"code": "BHMP 590", "name": "PRADEEP DAS", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 591", "name": "JITEN DAS", "agent": "MANAKH DAS", "landHa": 0.53},
+{"code": "BHMP 592", "name": "BIJOY GONJU", "agent": "MANAKH DAS", "landHa": 0.4},
+{"code": "BHMP 593", "name": "BASISHTA DAS", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 594", "name": "RAJESH DHAN", "agent": "MANAKH DAS", "landHa": 0.4},
+{"code": "BHMP 595", "name": "GUNA KANTA DUTTA", "agent": "MANAKH DAS", "landHa": 0.52},
+{"code": "BHMP 596", "name": "HIREN MECH", "agent": "MANAKH DAS", "landHa": 0.66},
+{"code": "BHMP 597", "name": "PUTUL DUTTA", "agent": "MANAKH DAS", "landHa": 0.8},
+{"code": "BHMP 598", "name": "PROSANTO MECH", "agent": "MANAKH DAS", "landHa": 0.13},
+{"code": "BHMP 599", "name": "CHANDAN MECH", "agent": "MANAKH DAS", "landHa": 0.13},
+{"code": "BHMP 600", "name": "BIMAL KUMAR MURAH", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 601", "name": "LAKHSHIRAM NAG", "agent": "MANAKH DAS", "landHa": 0.2},
+{"code": "BHMP 602", "name": "ANIL TUTTY", "agent": "MANAKH DAS", "landHa": 0.2},
+{"code": "BHMP 603", "name": "FUTUMA BEGUM", "agent": "MANAKH DAS", "landHa": 0.2},
+{"code": "BHMP 604", "name": "PULIN DAS", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 605", "name": "FAGU SANGA", "agent": "MANAKH DAS", "landHa": 0.8},
+{"code": "BHMP 606", "name": "SANKAR SANGHA", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 607", "name": "JATIN DAS", "agent": "MANAKH DAS", "landHa": 0.27},
+{"code": "BHMP 608", "name": "PANKAJ SONA", "agent": "MANAKH DAS", "landHa": 0.66},
+{"code": "BHMP 609", "name": "NIRMAL KUMAR", "agent": "MANAKH DAS", "landHa": 0.27},
+{"code": "BHMP 610", "name": "HOSITRA DAS", "agent": "MANAKH DAS", "landHa": 0.53},
+{"code": "BHMP 611", "name": "HARUN BAGH", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 612", "name": "JOLBAR SONA", "agent": "MANAKH DAS", "landHa": 0.66},
+{"code": "BHMP 613", "name": "RAJMONI BARUAH", "agent": "MANAKH DAS", "landHa": 0.34},
+{"code": "BHMP 614", "name": "ROBIN BARUAH", "agent": "MANAKH DAS", "landHa": 0.66},
+{"code": "BHMP 615", "name": "KARUNA GOGOI", "agent": "MANAKH DAS", "landHa": 0.66},
+{"code": "BHMP 616", "name": "KANDORPA DAS", "agent": "MANAKH DAS", "landHa": 2.31},
+{"code": "BHMP 617", "name": "GHANAKANTA DUTTA", "agent": "MANAKH DAS", "landHa": 0.53},
+{"code": "BHMP 618", "name": "CHAMPAK DUTTA", "agent": "MANAKH DAS", "landHa": 0.4},
+{"code": "BHMP 619", "name": "RENU NAG", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 620", "name": "LACHIT DAS", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 621", "name": "NIRANJAN DAS", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 622", "name": "BOLIN DAS", "agent": "MANAKH DAS", "landHa": 0.27},
+{"code": "BHMP 623", "name": "MOON DAS", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 624", "name": "RUBUL DAS", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 625", "name": "MARSHAL TIRKEY", "agent": "MANAKH DAS", "landHa": 0.39},
+{"code": "BHMP 626", "name": "DEVAJIT DILOWAR", "agent": "MANAKH DAS", "landHa": 0.4},
+{"code": "BHMP 627", "name": "RUHIN DAS", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 628", "name": "BINA MECH", "agent": "MANAKH DAS", "landHa": 2.66},
+{"code": "BHMP 629", "name": "SIKANDAR NAG", "agent": "MANAKH DAS", "landHa": 1.4},
+{"code": "BHMP 630", "name": "HARUN KARTIR", "agent": "MANAKH DAS", "landHa": 1.33},
+{"code": "BHMP 631", "name": "ARUN GURIA", "agent": "MANAKH DAS", "landHa": 2.8},
+{"code": "BHMP 632", "name": "SIKANDAR NAG 1", "agent": "MANAKH DAS", "landHa": 2.13},
+{"code": "BHMP 633", "name": "DILIP DUTTA", "agent": "MANAKH DAS", "landHa": 3.2},
+{"code": "BHMP 634", "name": "NIRMAL GURIA", "agent": "MANAKH DAS", "landHa": 1.6},
+{"code": "BHMP 635", "name": "SUYA SANGA", "agent": "MANAKH DAS", "landHa": 1.73},
+{"code": "BHMP 636", "name": "BISWAJIT DAS", "agent": "MANAKH DAS", "landHa": 1.06},
+{"code": "BHMP 637", "name": "PILIN DAS", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 638", "name": "KHUKEN DUTTA", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 639", "name": "SAILEN DUTTA ", "agent": "MANAKH DAS", "landHa": 0.53},
+{"code": "BHMP 640", "name": "DIPAK GOHAIN", "agent": "MANAKH DAS", "landHa": 0.4},
+{"code": "BHMP 641", "name": "AJOY DAS", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 642", "name": "LOKHAN PORJA", "agent": "MANAKH DAS", "landHa": 0.26},
+{"code": "BHMP 643", "name": "BHAROTI LUHAR", "agent": "MANAKH DAS", "landHa": 1.46},
+{"code": "BHMP 644", "name": "NIRAMAL GOGOI", "agent": "MANAKH DAS", "landHa": 0.33},
+{"code": "BHMP 645", "name": "SUBHAS MINZ", "agent": "MANAKH DAS", "landHa": 1.46},
+{"code": "BHMP 646", "name": "RAM MINZ", "agent": "MANAKH DAS", "landHa": 1.6},
+{"code": "BHMP 647", "name": "ROMESH LUHAR", "agent": "MANAKH DAS", "landHa": 0.33},
+{"code": "BHMP 648", "name": "BIMAL BHUTKONWAR", "agent": "MANAKH DAS", "landHa": 0.06},
+{"code": "BHMP 649", "name": "KARNA DAS", "agent": "MANAKH DAS", "landHa": 0.13},
+{"code": "BHMP 650", "name": "MAJIN DAS", "agent": "MANAKH DAS", "landHa": 0.4},
+{"code": "BHMP 651", "name": "MANDID HEMRAM", "agent": "MANAKH DAS", "landHa": 0.06},
+{"code": "BHMP 652", "name": "PIKEL MARATTI", "agent": "MANAKH DAS", "landHa": 0.06},
+{"code": "BHMP 653", "name": "ASU LUHAR", "agent": "MANAKH DAS", "landHa": 0.06},
+{"code": "BHMP 654", "name": "KESHAB DAS", "agent": "MANAKH DAS", "landHa": 0.06},
+{"code": "BHMP 655", "name": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 5.33},
+{"code": "BHMP 656", "name": "BIDUL DIHIAGIA", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 1.2},
+{"code": "BHMP 657", "name": "BIMAL DIHINGIA", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 6.0},
+{"code": "BHMP 658", "name": "MRIDUL DIHINGIA", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 3.4},
+{"code": "BHMP 659", "name": "RUPANJALI DIHINGIA", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 3.33},
+{"code": "BHMP 660", "name": "UMESH GOHAIN", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 2.0},
+{"code": "BHMP 661", "name": "BHASKAR KONWAR", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 1.73},
+{"code": "BHMP 662", "name": "DULEN KONWAR", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 3.73},
+{"code": "BHMP 663", "name": "NILAKANTHA KONWAR", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 1.86},
+{"code": "BHMP 664", "name": "BIJU KONWAR", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 3.33},
+{"code": "BHMP 665", "name": "RAJU KONWAR", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 2.26},
+{"code": "BHMP 666", "name": "RAJU KONWAR 1", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 2.8},
+{"code": "BHMP 667", "name": "BHUPEN GOGOI", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 1.0},
+{"code": "BHMP 668", "name": "ANIL KONWAR", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 0.8},
+{"code": "BHMP 669", "name": "BAGADHAR DAS", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 0.53},
+{"code": "BHMP 670", "name": "KIRAN BARUAH", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 1.33},
+{"code": "BHMP 671", "name": "GOPAL GOHAIN", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 1.6},
+{"code": "BHMP 672", "name": "BINANDA BARUAH", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 0.8},
+{"code": "BHMP 673", "name": "NABA BARUAH", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 2.26},
+{"code": "BHMP 674", "name": "RUMI GOGOI", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 4.66},
+{"code": "BHMP 675", "name": "JYOTI MECH", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 1.33},
+{"code": "BHMP 676", "name": "BAKHANTA DAS", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 3.46},
+{"code": "BHMP 677", "name": "PRABIN CHETIA", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 1.6},
+{"code": "BHMP 678", "name": "PRANATI BARUAH", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 2.0},
+{"code": "BHMP 679", "name": "KHIOMAKALPA DIHINGIA", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 1.33},
+{"code": "BHMP 680", "name": "LATHU GOGOI", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 2.4},
+{"code": "BHMP 681", "name": "JITEN CHETIA", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 1.73},
+{"code": "BHMP 682", "name": "PULEN GOGOI", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 1.33},
+{"code": "BHMP 683", "name": "KUSHA CHETIA", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 4.0},
+{"code": "BHMP 684", "name": "DHARMESWAR CHETIA", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 3.33},
+{"code": "BHMP 685", "name": "LIUKU DIHINGIA", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 2.26},
+{"code": "BHMP 686", "name": "RAMAN HILOIDHARI", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 3.46},
+{"code": "BHMP 687", "name": "BITUL DIHINGIA", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 1.33},
+{"code": "BHMP 688", "name": "DULAL CHANDRA BARUAH", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 3.06},
+{"code": "BHMP 689", "name": "BABATI GOGOI", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 2.93},
+{"code": "BHMP 690", "name": "BIPUL CHETIA", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 4.26},
+{"code": "BHMP 691", "name": "RUBUL BORAH", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 1.46},
+{"code": "BHMP 692", "name": "KUSHA BORAH", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 3.06},
+{"code": "BHMP 693", "name": "RAJESH GOGOI", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 2.0},
+{"code": "BHMP 694", "name": "MALIYAM GOGOI", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 1.73},
+{"code": "BHMP 695", "name": "GOPAL GOGHAIN", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 2.0},
+{"code": "BHMP 696", "name": "DHIREN GOGOI", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 3.6},
+{"code": "BHMP 697", "name": "MOINA GOGOI", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 4.4},
+{"code": "BHMP 698", "name": "BHASKARGOGOI", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 2.66},
+{"code": "BHMP 699", "name": "ARUNANI GOGOI", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 4.0},
+{"code": "BHMP 700", "name": "SUJIT DOWARAH", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 3.73},
+{"code": "BHMP 701", "name": "SUJIT CHETIA", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 4.26},
+{"code": "BHMP 702", "name": "RAJANI GOGOI", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 3.06},
+{"code": "BHMP 703", "name": "RIKUPAN BARUAH", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 1.73},
+{"code": "BHMP 704", "name": "HUMEN CHETIA", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 6.0},
+{"code": "BHMP 705", "name": "HUMESWAR GOGOI", "agent": "DIBYAJYOTI DIHINGIA (ANANYA TF)", "landHa": 5.33}
+];
+        /**
+         * Generates the current date in YYYY-MM-DD format, which is required
+         * for HTML date inputs.
+         * @returns {string} Current date string.
+         */
+        function getCurrentDateFormatted() {
+            const today = new Date();
+            const yyyy = today.getFullYear();
+            // getMonth() is 0-indexed, so add 1
+            const mm = String(today.getMonth() + 1).padStart(2, '0');
+            const dd = String(today.getDate()).padStart(2, '0');
+            return `${yyyy}-${mm}-${dd}`;
+        }
+
+        /**
+         * Handles the selection of an agent from the dropdown list.
+         */
+        function selectAgent(e, agent) {
+            e.preventDefault(); // Prevent default link behavior
+
+            const input = document.getElementById('agentSearchInput');
+            const hiddenValue = document.getElementById('agentSelectValue');
+            const dropdownMenu = document.getElementById('agentDropdownMenu');
+
+            // 1. Update form fields
+            input.value = agent; // Display the name in the input
+            hiddenValue.value = agent; // Set the actual value
+            dropdownMenu.classList.remove('show'); // Hide the list
+
+            // 2. Trigger grower list filter
+            filterGrowers(); 
+        }
+
+        /**
+         * Filters the agent list in real-time based on the search input value.
+         */
+        function filterAgentList() {
+            const input = document.getElementById('agentSearchInput');
+            const filter = input.value.toUpperCase();
+            const dropdownMenu = document.getElementById('agentDropdownMenu');
+            const items = dropdownMenu.getElementsByTagName('a');
+            
+            let matchFound = false;
+            let exactMatchFound = false;
+
+            for (let i = 0; i < items.length; i++) {
+                const txtValue = items[i].textContent || items[i].innerText;
+                if (txtValue.toUpperCase().indexOf(filter) > -1) {
+                    items[i].style.display = "";
+                    matchFound = true;
+                    if (txtValue.toUpperCase() === filter) {
+                        exactMatchFound = true;
+                    }
+                } else {
+                    items[i].style.display = "none";
+                }
+            }
+
+            // Toggle Dropdown Visibility
+            if (document.activeElement === input && matchFound) {
+                 // Show dropdown only when input is focused and there are matches
+                 dropdownMenu.classList.add('show');
+            } else if (input.value.length > 0 && matchFound) {
+                 // Keep visible while typing if matches exist
+                 dropdownMenu.classList.add('show');
+            } else {
+                 dropdownMenu.classList.remove('show');
+            }
+
+            const hiddenValue = document.getElementById('agentSelectValue');
+
+            // Clear growers list if input changes and doesn't match a *selected* value
+            if (hiddenValue.value !== input.value) {
+                hiddenValue.value = ''; // Clear confirmation if search term changes
+                const tbody = document.getElementById('growerTableBody');
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center">Search and Select an Agent to view growers.</td></tr>';
+            }
+        }
+
+
+        // Populate Agent Dropdown on load
+        document.addEventListener('DOMContentLoaded', () => {
+            // Get unique agents
+            let agents = [...new Set(RAW_GROWER_DATA.map(g => g.agent))];
+            
+            // Sort agents alphabetically
+            agents.sort((a, b) => a.localeCompare(b));
+            
+            const dropdownMenu = document.getElementById('agentDropdownMenu');
+            
+            // Populate the new dropdown menu with list items
+            agents.forEach(agent => {
+                const item = document.createElement('a');
+                item.classList.add('dropdown-item');
+                item.href = '#';
+                item.textContent = agent;
+                item.dataset.value = agent; // Store the agent name as the value
+                
+                // Add click handler to select the agent and trigger grower filter
+                item.onclick = (e) => selectAgent(e, agent);
+                dropdownMenu.appendChild(item);
+            });
+            
+            // Set default date to current date
+            document.getElementById('challanDate').value = getCurrentDateFormatted();
+            
+            // Initial setup
+            calculateWeight();
+            toggleDistributionMode('proportional');
+
+            // Setup Search Input Listeners
+            document.getElementById('agentSearchInput').addEventListener('input', filterAgentList);
+            // Hide the dropdown when blurring, but with a slight delay to allow click on an option
+            document.getElementById('agentSearchInput').addEventListener('blur', () => {
+                setTimeout(() => {
+                    document.getElementById('agentDropdownMenu').classList.remove('show');
+                }, 150);
+            });
+            document.getElementById('agentSearchInput').addEventListener('focus', () => {
+                 // When focusing, if there's text, show filtered list. If empty, show all.
+                 filterAgentList(); 
+            });
+        });
+
+        // --- MUTUAL EXCLUSION VALIDATION ---
+
+        function validateAndCalculate(currentInput, otherInputId) {
+            const otherInput = document.getElementById(otherInputId);
+
+            // Check if the current input has a value > 0
+            if (parseFloat(currentInput.value) > 0) {
+                // If current input has a value, disable and clear the other one
+                if (otherInput.value !== '') {
+                     otherInput.value = '';
+                }
+                otherInput.setAttribute('disabled', 'true');
+            } else {
+                // If current input is empty or 0, enable the other one
+                otherInput.removeAttribute('disabled');
+            }
+
+            calculateWeight();
+            // Recalculate manual summary if we are in manual mode (in case the final weight changed)
+            if (document.getElementById('modeManual').checked) {
+                updateManualDistributionSummary();
+            }
+        }
+
+        // --- CALCULATIONS AND DISPLAY ---
+
+        function calculateWeight() {
+            const gross = parseFloat(document.getElementById('grossWeight').value) || 0;
+            const tare = parseFloat(document.getElementById('tareWeight').value) || 0;
+            const deductionPercent = parseFloat(document.getElementById('deductionPercent').value) || 0;
+            const deductionKg = parseFloat(document.getElementById('deductionKg').value) || 0;
+
+            let netWeight = gross - tare;
+
+            if (netWeight <= 0) {
+                document.getElementById('finalWeightDisplay').textContent = 0;
+                document.getElementById('deductionApplied').textContent = `(Net Weight is 0 or less)`;
+                return { finalWeight: 0, appliedDeduction: 0, isKgDeduction: false };
+            }
+
+            let finalWeight = netWeight;
+            let appliedDeductionDisplay = `(No Deduction Applied)`;
+            let appliedDeductionValue = 0;
+            let isKgDeduction = false;
+
+            // 1. Apply Percentage Deduction
+            if (deductionPercent > 0) {
+                finalWeight = netWeight * (1 - deductionPercent / 100);
+                appliedDeductionDisplay = `(${deductionPercent.toFixed(1)}% Applied)`;
+                appliedDeductionValue = deductionPercent;
+                isKgDeduction = false;
+            }
+            // 2. Apply Absolute (Kg) Deduction
+            else if (deductionKg > 0) {
+                finalWeight = netWeight - deductionKg;
+                appliedDeductionDisplay = `(${deductionKg.toLocaleString()} Kg Applied)`;
+                appliedDeductionValue = deductionKg;
+                isKgDeduction = true;
+
+                if (finalWeight < 0) {
+                    finalWeight = 0;
+                }
+            }
+
+            const roundedFinalWeight = Math.round(finalWeight);
+
+            document.getElementById('deductionApplied').textContent = appliedDeductionDisplay;
+            document.getElementById('finalWeightDisplay').textContent = roundedFinalWeight.toLocaleString();
+
+            return {
+                finalWeight: roundedFinalWeight,
+                appliedDeduction: appliedDeductionValue,
+                isKgDeduction: isKgDeduction,
+                deductionDisplay: appliedDeductionDisplay
+            };
+        }
+
+        // --- MANUAL DISTRIBUTION REAL-TIME SUMMARY ---
+
+        function updateManualDistributionSummary() {
+            const weightResult = calculateWeight();
+            const finalWeight = weightResult.finalWeight;
+
+            // Only consider enabled inputs (i.e., selected growers in manual mode)
+            const inputs = document.querySelectorAll('.grower-manual-input:not(:disabled)');
+            let distributedTotal = 0;
+
+            inputs.forEach(input => {
+                distributedTotal += parseFloat(input.value) || 0;
+            });
+
+            const remainingWeight = finalWeight - distributedTotal;
+
+            const distributedEl = document.getElementById('manualDistributed');
+            const remainingEl = document.getElementById('manualRemaining');
+
+            distributedEl.textContent = distributedTotal.toLocaleString();
+            remainingEl.textContent = remainingWeight.toLocaleString();
+
+            // Highlight remaining weight based on status
+            if (remainingWeight === 0) {
+                remainingEl.classList.remove('text-danger', 'text-warning');
+                remainingEl.classList.add('text-success');
+            } else if (remainingWeight > 0) {
+                remainingEl.classList.remove('text-success', 'text-warning');
+                remainingEl.classList.add('text-danger');
+            } else { // remainingWeight < 0 (Over-distributed)
+                remainingEl.classList.remove('text-success', 'text-danger');
+                remainingEl.classList.add('text-warning');
+            }
+        }
+
+
+        // --- GROWER FILTERING & UI TOGGLING ---
+
+        let filteredGrowers = [];
+
+        function toggleDistributionMode(mode) {
+            const isManual = mode === 'manual';
+            const manualCells = document.querySelectorAll('.manual-input-cell');
+            const manualHeader = document.getElementById('manualInputHeader');
+            const manualSummaryBox = document.getElementById('manualSummaryBox');
+
+            // Toggle Manual Summary Box visibility
+            manualSummaryBox.style.display = isManual ? 'block' : 'none';
+
+            // Toggle header class
+            if (isManual) {
+                manualHeader.classList.add('active');
+            } else {
+                manualHeader.classList.remove('active');
+            }
+
+            // Toggle row input visibility/status
+            manualCells.forEach(cell => {
+                const input = cell.querySelector('input');
+                const checkbox = cell.parentElement.querySelector('input[type="checkbox"]');
+
+                if (isManual) {
+                    cell.classList.add('active');
+                    if (input) {
+                        input.style.display = 'block';
+                        // Only enable if the grower is checked
+                        input.disabled = !checkbox.checked;
+                    }
+                } else {
+                    cell.classList.remove('active');
+                    if (input) {
+                        input.style.display = 'none';
+                        input.disabled = true;
+                        input.value = 0; // Clear manual value when switching to auto mode
+                    }
+                }
+            });
+
+            // Always clear the distributed weight display when switching mode
+            document.querySelectorAll('#growerTableBody td[id^="weight-"]').forEach(cell => cell.textContent = "0");
+
+
+            if (isManual) {
+                updateManualDistributionSummary(); // Initialize manual summary
+            }
+        }
+
+        function toggleManualRow(checkbox) {
+            const mode = document.querySelector('input[name="distributionMode"]:checked').value;
+            const code = checkbox.dataset.code;
+            const input = document.querySelector(`.grower-manual-input[data-code="${code}"]`);
+
+            if (mode === 'manual' && input) {
+                input.disabled = !checkbox.checked;
+                if (!checkbox.checked) {
+                    input.value = 0; // Clear value if unchecked
+                }
+                updateManualDistributionSummary(); // Update summary
+            }
+        }
+
+
+        function filterGrowers() {
+            // Read from the new hidden input field
+            const selectedAgent = document.getElementById('agentSelectValue').value;
+            const tbody = document.getElementById('growerTableBody');
+            tbody.innerHTML = '';
+            document.getElementById('challanOutput').style.display = 'none';
+
+            if (!selectedAgent) {
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center">Search and Select an Agent to view growers.</td></tr>';
+                return;
+            }
+
+            filteredGrowers = RAW_GROWER_DATA.filter(g => g.agent === selectedAgent).map(g => ({...g, weight: 0}));
+
+            // --- START OF NEW SORTING LOGIC ---
+            // Sort the filtered growers by land area (landHa) high to low
+            filteredGrowers.sort((a, b) => b.landHa - a.landHa);
+            // --- END OF NEW SORTING LOGIC ---
+
+            filteredGrowers.forEach(grower => {
+                const row = tbody.insertRow();
+                row.innerHTML = `
+                    <td><input type="checkbox" data-code="${grower.code}" onchange="toggleManualRow(this)"></td>
+                    <td>${grower.code}</td>
+                    <td>${grower.name}</td>
+                    <td>${grower.landHa.toFixed(3)}</td>
+                    <td class="manual-input-cell" data-code="${grower.code}">
+                        <input type="number" class="form-control form-control-sm grower-manual-input" data-code="${grower.code}" min="0" value="0" disabled style="display: none;" oninput="updateManualDistributionSummary()">
+                    </td>
+                    <td id="weight-${grower.code}">0</td>
+                `;
+            });
+            // Re-apply the current mode styling after loading new growers
+            const currentMode = document.querySelector('input[name="distributionMode"]:checked').value;
+            toggleDistributionMode(currentMode);
+        }
+
+        // --- CORE DISTRIBUTION LOGIC HELPERS ---
+
+        function calculateProportionalWeight(selectedGrowers, finalWeight) {
+            const totalLandArea = selectedGrowers.reduce((sum, g) => sum + g.landHa, 0);
+
+            if (totalLandArea === 0) {
+                 alert("Selected growers must have a positive land holding area to distribute the weight proportionally.");
+                 return null;
+            }
+
+            let remainingWeight = finalWeight;
+            let growersWithRemainder = [];
+
+            selectedGrowers.forEach(grower => {
+                const share = (grower.landHa / totalLandArea) * finalWeight;
+                grower.weight = Math.floor(share);
+                remainingWeight -= grower.weight;
+                growersWithRemainder.push({ grower, remainder: share - grower.weight });
+            });
+
+            // Distribute the remainder based on the highest decimals
+            growersWithRemainder.sort((a, b) => b.remainder - a.remainder);
+
+            for (let i = 0; i < remainingWeight; i++) {
+                growersWithRemainder[i % growersWithRemainder.length].grower.weight += 1;
+            }
+
+            return selectedGrowers.filter(g => g.weight > 0);
+        }
+
+        function calculateManualWeight(selectedGrowers, finalWeight) {
+            let manualTotal = 0;
+            let distributedGrowers = [];
+
+            // Get total from currently distributed growers (should match the real-time summary)
+            const inputs = document.querySelectorAll('.grower-manual-input:not(:disabled)');
+
+            inputs.forEach(input => {
+                const code = input.dataset.code;
+                const manualWeight = parseFloat(input.value) || 0;
+
+                if (manualWeight > 0) {
+                    const grower = selectedGrowers.find(g => g.code === code);
+                    if (grower) {
+                        grower.weight = manualWeight;
+                        manualTotal += manualWeight;
+                        distributedGrowers.push(grower);
+                    }
+                }
+            });
+
+            // Validation: Must match the net weight exactly
+            if (manualTotal !== finalWeight) {
+                alert(`Manual distribution error: The total distributed weight (${manualTotal.toLocaleString()} Kg) must exactly match the Final Distributed Weight (${finalWeight.toLocaleString()} Kg). Please adjust your manual entries.`);
+                return null; // Signal failure
+            }
+
+            return distributedGrowers;
+        }
+
+
+        // --- CORE DISTRIBUTION LOGIC ---
+        function distributeWeight() {
+            const weightResult = calculateWeight();
+            const finalWeight = weightResult.finalWeight;
+            
+            // Read from the new hidden input field
+            const selectedAgent = document.getElementById('agentSelectValue').value;
+            const searchInput = document.getElementById('agentSearchInput').value;
+
+            // Mandatory Field Checks
+            if (!document.getElementById('challanDate').value) {
+                alert("Please select a Date.");
+                return;
+            }
+            // Check if a valid agent has been selected (i.e., agentSelectValue is set)
+            if (!selectedAgent || selectedAgent !== searchInput) {
+                alert("Please search for and select a valid Agent from the dropdown list.");
+                return;
+            }
+            // Vehicle No. is optional, removed mandatory check
+            if (finalWeight <= 0) {
+                alert("Please enter valid Gross and Tare weights resulting in a positive final weight.");
+                return;
+            }
+
+            const checkboxes = document.querySelectorAll('#growerTableBody input[type="checkbox"]:checked');
+            if (checkboxes.length === 0) {
+                alert("Please select at least one grower for distribution.");
+                return;
+            }
+
+            // Get selected growers data
+            const selectedGrowerCodes = Array.from(checkboxes).map(cb => cb.dataset.code);
+            let selectedGrowers = filteredGrowers.filter(g => selectedGrowerCodes.includes(g.code));
+            selectedGrowers.forEach(g => g.weight = 0); // Reset weights
+
+            const mode = document.querySelector('input[name="distributionMode"]:checked').value;
+            let finalDistribution = [];
+
+            if (mode === 'proportional') {
+                finalDistribution = calculateProportionalWeight(selectedGrowers, finalWeight);
+            } else if (mode === 'manual') {
+                finalDistribution = calculateManualWeight(selectedGrowers, finalWeight);
+            }
+
+            if (!finalDistribution) {
+                // Calculation/validation failed (e.g., manual weight mismatch or zero land area)
+                return;
+            }
+
+            updateDistributionUI(finalDistribution);
+            generateChallan(finalDistribution, finalWeight, weightResult.deductionDisplay);
+        }
+
+        function updateDistributionUI(growers) {
+            // Reset all table display weights first
+            document.querySelectorAll('#growerTableBody td[id^="weight-"]').forEach(cell => cell.textContent = "0");
+
+            // Update only the successfully distributed growers
+            growers.forEach(grower => {
+                const weightCell = document.getElementById(`weight-${grower.code}`);
+                if (weightCell) {
+                    weightCell.textContent = grower.weight.toLocaleString();
+                }
+            });
+        }
+
+        // --- CHALLAN GENERATION (UI) ---
+
+        function generateChallan(distributedGrowers, finalWeight, deductionDisplay) {
+            // Read from the new hidden input field
+            const agent = document.getElementById('agentSelectValue').value;
+            const date = document.getElementById('challanDate').value;
+            // Vehicle No. might be empty now
+            const vehicleNo = document.getElementById('vehicleNo').value || "N/A"; 
+            const gross = parseFloat(document.getElementById('grossWeight').value) || 0;
+            const tare = parseFloat(document.getElementById('tareWeight').value) || 0;
+            const netWeightCalculated = gross - tare;
+
+            const challanNumber = `${agent.substring(0, 3).toUpperCase()}-${date.replace(/-/g, '')}-${Math.floor(Math.random() * 900) + 100}`;
+
+            // Populate Challan Header (UI)
+            document.getElementById('challanNumberDisplay').textContent = challanNumber;
+            document.getElementById('outDate').textContent = new Date(date).toLocaleDateString();
+            document.getElementById('outAgent').textContent = agent;
+            document.getElementById('outVehicleNo').textContent = vehicleNo;
+            document.getElementById('outFinalWeight').textContent = finalWeight.toLocaleString(); // CORRECTED LINE: Show final weight
+            document.getElementById('outDeductionRate').textContent = deductionDisplay;
+
+
+            // Populate Challan Details Table (UI)
+            const detailsBody = document.getElementById('challanDetailsBody');
+            detailsBody.innerHTML = '';
+            let totalDistributed = 0;
+            let detailsForPDF = [];
+
+            distributedGrowers.forEach(grower => {
+                if (grower.weight > 0) {
+                    const row = detailsBody.insertRow();
+                    row.innerHTML = `
+                        <td>${grower.code}</td>
+                        <td>${grower.name}</td>
+                        <td>${grower.weight.toLocaleString()}</td>
+                    `;
+                    totalDistributed += grower.weight;
+
+                    detailsForPDF.push({
+                        code: grower.code,
+                        name: grower.name,
+                        weight: grower.weight
+                    });
+                }
+            });
+
+            document.getElementById('outTotalWeight').textContent = totalDistributed.toLocaleString() + " Kg";
+            document.getElementById('challanOutput').style.display = 'block';
+
+            // Store final data globally for the PDF download function
+            currentChallanData.header = {
+                challanNumber: challanNumber,
+                date: date,
+                agent: agent,
+                vehicleNo: vehicleNo,
+                grossWeight: gross,
+                tareWeight: tare,
+                netWeight: netWeightCalculated,
+                deductionDisplay: deductionDisplay,
+                finalWeight: finalWeight
+            };
+            currentChallanData.details = detailsForPDF;
+            currentChallanData.totalDistributed = totalDistributed;
+        }
+// --- PDF DOWNLOAD IMPLEMENTATION (2 COPIES) ---
+
+    function drawSingleChallan(doc, data, yOffset, copyType) {
+    let y = yOffset;
+    const margin = 10;
+    const rightEdge = 200; // Assuming A4 width (210mm), 10mm margin on right
+    const width = rightEdge - margin;
+    const xCenter = margin + (width / 2);
+    const boxHeight = 135; // Estimated height for the challan content
+
+    // 0. Draw the main box border
+    doc.setDrawColor(0); // Black
+    doc.setLineWidth(0.5);
+    doc.rect(margin, y, width, boxHeight);
+    let currentY = y + 5;
+
+    // --- 1. Challan Header / Title with Fill ---
+    const headerHeight = 10;
+    doc.setFillColor(220, 220, 220); // Light Gray Fill
+    doc.rect(margin + 1, currentY, width - 2, headerHeight, 'F');
+    
+    doc.setFontSize(14);
+    doc.setFont(undefined, 'bold');
+    doc.setTextColor(0, 0, 0); // Black text
+    doc.text(`GREEN LEAF CHALLAN`, xCenter, currentY + 7, null, null, "center");
+    
+    doc.setFontSize(10);
+    doc.text(`(${copyType} Copy)`, rightEdge - 2, currentY + 7, null, null, "right");
+    currentY += headerHeight + 5; // Move past the header box
+
+    // --- 2. Challan Metadata Section (Two Columns) ---
+    const col1X = margin + 5;
+    const col2X = xCenter + 5;
+    const lineSpacing = 5;
+    doc.setFontSize(9);
+    doc.setFont(undefined, 'normal');
+    doc.setTextColor(50, 50, 50); // Darker gray for metadata
+
+    // Row 1
+    doc.setFont(undefined, 'bold');
+    doc.text(`Challan No:`, col1X, currentY);
+    doc.text(`Date:`, col2X, currentY);
+    doc.setFont(undefined, 'normal');
+    doc.text(`${data.header.challanNumber}`, col1X + 25, currentY);
+    doc.text(`${new Date(data.header.date).toLocaleDateString()}`, col2X + 15, currentY);
+    currentY += lineSpacing;
+
+    // Row 2
+    doc.setFont(undefined, 'bold');
+    doc.text(`Agent:`, col1X, currentY);
+    doc.text(`Vehicle No:`, col2X, currentY);
+    doc.setFont(undefined, 'normal');
+    const vehicleNoDisplay = data.header.vehicleNo && data.header.vehicleNo !== 'N/A' ? data.header.vehicleNo : 'N/A';
+    doc.text(`${data.header.agent}`, col1X + 15, currentY);
+    doc.text(`${vehicleNoDisplay}`, col2X + 25, currentY);
+    currentY += lineSpacing;
+
+    // Row 3 (Weights)
+    doc.setFont(undefined, 'bold');
+    doc.text(`Gross Weight:`, col1X, currentY);
+    doc.text(`Tare Weight:`, col2X, currentY);
+    doc.setFont(undefined, 'normal');
+    doc.text(`${data.header.grossWeight.toLocaleString()} Kg`, col1X + 30, currentY);
+    doc.text(`${data.header.tareWeight.toLocaleString()} Kg`, col2X + 27, currentY);
+    currentY += lineSpacing;
+    
+    // Row 4 (Deduction & Final Weight Box)
+    const deductionDisplay = data.header.deductionDisplay.replace(/[()]/g, '');
+    doc.setFont(undefined, 'bold');
+    doc.text(`Deduction:`, col1X, currentY);
+    doc.setFont(undefined, 'normal');
+    doc.text(`${deductionDisplay}`, col1X + 23, currentY);
+    
+    // FINAL WEIGHT Box
+    const finalWeightBoxX = col2X;
+    const finalWeightBoxY = currentY - 3;
+    const finalWeightBoxWidth = 80;
+    const finalWeightBoxHeight = 6;
+    doc.setFillColor(200, 255, 200); // Light Green for emphasis
+    doc.rect(finalWeightBoxX - 2, finalWeightBoxY, finalWeightBoxWidth, finalWeightBoxHeight, 'F');
+    doc.setTextColor(0, 50, 0); // Dark Green Text
+    doc.setFontSize(10);
+    doc.setFont(undefined, 'bold');
+    doc.text(`FINAL WEIGHT: ${data.header.finalWeight.toLocaleString()} Kg`, finalWeightBoxX + (finalWeightBoxWidth / 2) - 2, finalWeightBoxY + 4, null, null, "center");
+    
+    doc.setTextColor(0, 0, 0); // Reset color
+    currentY += lineSpacing + 5;
+    
+    // --- 3. Distribution Table Header with Fill ---
+    const tableHeaderHeight = 6;
+    doc.setFillColor(240, 240, 240); // Lighter Gray Fill
+    doc.rect(margin + 1, currentY - 2, width - 2, tableHeaderHeight, 'F');
+    
+    doc.setFontSize(9);
+    doc.setFont(undefined, 'bold');
+    let xCode = margin + 5;
+    let xName = 55;
+    let xWeight = rightEdge - 5; // Right edge for right-aligned text
+
+    doc.text("Supplier Code", xCode, currentY + 2);
+    doc.text("Supplier Name", xName, currentY + 2);
+    doc.text("Weight (Kg)", xWeight, currentY + 2, null, null, "right");
+    currentY += tableHeaderHeight + 2;
+
+    // --- 4. Table Rows ---
+    doc.setFontSize(9);
+    doc.setFont(undefined, 'normal');
+    
+    data.details.forEach(grower => {
+        doc.text(grower.code, xCode, currentY);
+        doc.text(grower.name, xName, currentY);
+        // Right align the weight column
+        doc.text(grower.weight.toLocaleString(), xWeight, currentY, null, null, "right");
+        currentY += 4;
+    });
+    
+    // --- 5. Footer Summary ---
+    currentY += 2;
+    // Separate the table from the total with a light line
+    doc.setDrawColor(150, 150, 150);
+    doc.setLineWidth(0.2);
+    doc.line(margin, currentY, rightEdge, currentY); 
+    currentY += 4;
+    
+    doc.setFontSize(10);
+    doc.setFont(undefined, 'bold');
+    // Align total to the left of the weight column for a clean look
+    doc.text("TOTAL SUPPLIED LEAF QTY:", xWeight - 45, currentY, null, null, "right"); 
+    doc.text(data.totalDistributed.toLocaleString() + " Kg", xWeight, currentY, null, null, "right");
+    doc.setFont(undefined, 'normal');
+    currentY += 12;
+
+    // --- 6. Signature Section ---
+    doc.setDrawColor(0); // Reset to black
+    doc.setLineWidth(0.5);
+    const sigLineLength = 60; // Slightly longer signature line
+    const xSupplier = margin + 15;
+    const xReceiver = rightEdge - 15 - sigLineLength;
+
+    doc.setFontSize(7);
+    
+    // Supplier Signature
+    doc.line(xSupplier, currentY + 5, xSupplier + sigLineLength, currentY + 5);
+    doc.text("Supplier Signature (Grower/Agent)", xSupplier + (sigLineLength / 2), currentY + 9, null, null, "center");
+
+    // Receiver Signature
+    doc.line(xReceiver, currentY + 5, xReceiver + sigLineLength, currentY + 5);
+    doc.text("Receiver Signature (Factory/Company)", xReceiver + (sigLineLength / 2), currentY + 9, null, null, "center");
+
+    currentY += 12;
+    
+    // --- End of Challan ---
+    return currentY;
+}
+
+// Example for the main function (not requested, but for context)
+function generateChallanPDF(data) {
+    // Assuming doc is a new jsPDF instance (e.g., new jsPDF('p', 'mm', 'a4'))
+    // const doc = new jsPDF('p', 'mm', 'a4'); 
+    
+    let y = 10;
+    
+    // First Copy
+    y = drawSingleChallan(doc, data, y, "Company");
+    
+    // Add Separator Line (Simulating the cut line between copies)
+    doc.setDrawColor(150); 
+    doc.setLineDash([3, 2], 0); // Dashed line
+    doc.line(10, y + 5, 200, y + 5); 
+    doc.setLineDash([], 0); // Reset line style
+    y += 10;
+    
+    // Second Copy
+    y = drawSingleChallan(doc, data, y, "Agent/Grower");
+
+    // doc.save('challan.pdf');
+}
+
+        // MODIFIED PDF DOWNLOAD FUNCTION to center the tear line on A4
+        function downloadChallanPDF() {
+            if (!currentChallanData.header.challanNumber) {
+                alert("Please generate the Challan first by clicking 'Distribute Final Weight'.");
+                return;
+            }
+
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+
+            // A4 paper height is 297mm. The center point is 148.5mm.
+            const A4_CENTER_Y = 148.5;
+
+            // --- Draw the first copy (Top Half) - FACTORY COPY ---
+            drawSingleChallan(doc, currentChallanData, 10, "Factory");
+
+            // --- Draw a dashed line separator EXACTLY in the middle (148.5mm) ---
+            const tearLineY = A4_CENTER_Y;
+
+            doc.setLineDash([2, 2], 0);
+            doc.line(10, tearLineY, 200, tearLineY);
+            doc.setFontSize(7);
+            doc.setFont(undefined, 'normal');
+            // Position the text slightly above the line
+            doc.text("", 105, tearLineY - 2, null, null, "center");
+            doc.setLineDash([], 0);
+
+            // --- Draw the second copy (Bottom Half) - SUPPLIER COPY ---
+            // Start the second copy 5mm below the center line (148.5 + 5 = 153.5mm)
+            const secondCopyStartY = A4_CENTER_Y + 5;
+
+            drawSingleChallan(doc, currentChallanData, secondCopyStartY, "Supplier");
+
+            doc.save(`Challan_${currentChallanData.header.challanNumber}_2Copies.pdf`);
+        }
+
+        // --- TXT FORMATTING HELPER ---
+        function formatChallanToText(data, copyName) {
+            const header = data.header;
+            const details = data.details;
+            const vehicleNoDisplay = header.vehicleNo && header.vehicleNo !== 'N/A' ? header.vehicleNo : 'N/A';
+
+            let text = "";
+
+            // --- Header ---
+            text += "=================================================================\n";
+            text += `             GREEN LEAF CHALLAN - ${copyName.toUpperCase()}\n`;
+            text += "=================================================================\n";
+            text += `Challan No: ${header.challanNumber || 'N/A'}\n`;
+            text += `Date: ${new Date(header.date).toLocaleDateString() || 'N/A'}\n`;
+            text += `Agent: ${header.agent || 'N/A'}\n`;
+            text += `Vehicle No: ${vehicleNoDisplay}\n`;
+            text += "-----------------------------------------------------------------\n";
+            text += `Gross Weight (Kg): ${header.grossWeight.toLocaleString()}\n`;
+            text += `Tare Weight (Kg): ${header.tareWeight.toLocaleString()}\n`;
+            text += `Deduction Applied: ${header.deductionDisplay.replace(/[()]/g, '')}\n`;
+            text += "-----------------------------------------------------------------\n";
+            text += `NET LEAF WEIGHT: ${header.finalWeight.toLocaleString()} Kg\n`;
+            text += "=================================================================\n\n";
+
+            // --- Details Table ---
+            text += "CODE          | SUPPLIER NAME               | WEIGHT (Kg)\n";
+            text += "--------------|-----------------------------|--------------\n";
+
+            // Use padding for alignment in plain text
+            details.forEach(detail => {
+                const code = String(detail.code).padEnd(13);
+                const name = String(detail.name).padEnd(27).substring(0, 27); // Truncate long names
+                const weight = String(detail.weight.toLocaleString()).padStart(12);
+                text += `${code} | ${name} | ${weight}\n`;
+            });
+
+            text += "--------------|-----------------------------|--------------\n";
+            text += `TOTAL DISTRIBUTED: ${String(data.totalDistributed.toLocaleString()).padStart(45)} Kg\n`;
+            text += "=================================================================\n\n";
+
+            // --- Signatures (Simple text placeholder) ---
+            text += "                      _________________________              __________________________________\n";
+            text += "                      Supplier Signature                     Receiver Signature (Factory/Company)\n";
+
+            return text;
+        }
+
+        // --- TXT DOWNLOAD FUNCTION ---
+        function downloadChallanTXT() {
+            if (!currentChallanData.header.challanNumber) {
+                alert("Please generate the Challan first by clicking 'Distribute Final Weight'.");
+                return;
+            }
+
+            const factoryCopyText = formatChallanToText(currentChallanData, "Factory Copy");
+            const supplierCopyText = formatChallanToText(currentChallanData, "Supplier Copy");
+
+            const separator = "\n\n========================= CUT / TEAR HERE =========================\n\n";
+            const fullTextContent = factoryCopyText + separator + supplierCopyText;
+
+            const challanNo = currentChallanData.header.challanNumber.replace(/[^\w]/g, '_');
+            const filename = `Challan_${challanNo}_${currentChallanData.header.date}.txt`;
+
+            const blob = new Blob([fullTextContent], { type: 'text/plain;charset=utf-8' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = filename;
+
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(link.href);
+        }
+    </script>
+</body>
+</html>
